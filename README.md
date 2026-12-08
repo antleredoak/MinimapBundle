@@ -87,13 +87,19 @@ python3 tools/package.py          # dist/MinimapBundle-<version>.zip, the files 
 
 ### Builds and releases
 
-GitHub Actions (`.github/workflows/build.yml`) runs all of the above on every push and pull request, builds the zip and tests it unzipped. The zip is kept with each run.
+`main` changes only through pull requests. GitHub Actions (`.github/workflows/build.yml`) runs all of the above on every pull request into `main` and again on every merge: the scenarios, two 10,000-step soaks, the check against the client, luacheck, the icon check, the zip built and tested again unzipped, and the mutation tests. A pull request can be merged once *Tests and package* and *Mutation tests* have passed. The zip is kept with each run, and each run's page sums up the numbers.
 
-To release, raise `## Version:` in `MinimapBundle.toc`, add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`, and push to `main`. Once the tests pass, the workflow pushes the tag `v<version>` and publishes a GitHub release with the zip and that entry as its notes. A version that is released already is not released again.
+To release:
+
+1. On a branch, raise `## Version:` in `MinimapBundle.toc` and add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`.
+2. Open a pull request into `main`. Once the tests pass, the workflow pushes the tag `v<version>-alpha.<n>` (a new one for each new push to the pull request), CurseForge builds an alpha file from it, and a comment on the pull request says how to get it: in the CurseForge app, right-click MinimapBundle, *Release Type*, *Alpha*; or the zip from the run.
+3. Try the alpha in game, then merge. The workflow tests `main` again, pushes the tag `v<version>` and publishes a GitHub release on it, with the zip and the changelog entry as its notes; CurseForge builds the release from that tag.
+
+A version that is released already is not released again: a pull request that does not raise the version makes no alpha, and merging it releases nothing.
 
 ### CurseForge
 
-CurseForge builds its own file from each pushed tag, through a webhook on this repository (CurseForge's automatic packaging). The tag is only pushed once the tests pass, so only tested versions reach CurseForge. Its packager reads `.pkgmeta`: the package is named `MinimapBundle`, the folders `tests`, `docs` and `tools` and the dot-files are left out (the same files as the GitHub zip), and the changelog shown on CurseForge is `CHANGELOG.md`. A tag with no "alpha" or "beta" in its name is a release.
+CurseForge builds its own file from each pushed tag, through a webhook on this repository (CurseForge's automatic packaging). The tag is only pushed once the tests pass, so only tested versions reach CurseForge. Its packager reads `.pkgmeta`: the package is named `MinimapBundle`, the folders `tests`, `docs` and `tools` and the dot-files are left out (the same files as the GitHub zip), and the changelog shown on CurseForge is `CHANGELOG.md`. A tag with "alpha" in its name (a pull request's `v<version>-alpha.<n>`) is an alpha; a tag with neither "alpha" nor "beta" in its name is a release.
 
 ## License and credits
 
