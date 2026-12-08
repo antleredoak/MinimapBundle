@@ -1,4 +1,9 @@
+# Settings for CurseForge's packager (and the BigWigs packager): it builds the game package from a pushed tag.
+# Dot-files and this file are left out by the packager itself; tools/package.py follows the same list.
 package-as: MinimapBundle
+
+# The players' changelog on CurseForge: this file, not the commit messages.
+manual-changelog: CHANGELOG.md
 
 ignore:
   - tests

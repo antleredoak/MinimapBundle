@@ -88,7 +88,11 @@ python3 tools/package.py          # dist/MinimapBundle-<version>.zip, the files 
 
 GitHub Actions (`.github/workflows/build.yml`) runs all of the above on every push and pull request, builds the zip and tests it unzipped. The zip is kept with each run.
 
-To release, raise `## Version:` in `MinimapBundle.toc`, add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`, and push to `main`. Once the tests pass, the workflow publishes a GitHub release `v<version>` with the zip and that entry as its notes. A version that is released already is not released again.
+To release, raise `## Version:` in `MinimapBundle.toc`, add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`, and push to `main`. Once the tests pass, the workflow pushes the tag `v<version>` and publishes a GitHub release with the zip and that entry as its notes. A version that is released already is not released again.
+
+### CurseForge
+
+CurseForge builds its own file from each pushed tag, through a webhook on this repository (CurseForge's automatic packaging). The tag is only pushed once the tests pass, so only tested versions reach CurseForge. Its packager reads `.pkgmeta`: the package is named `MinimapBundle`, the folders `tests`, `docs` and `tools` and the dot-files are left out (the same files as the GitHub zip), and the changelog shown on CurseForge is `CHANGELOG.md`. A tag with no "alpha" or "beta" in its name is a release.
 
 ## License and credits
 
