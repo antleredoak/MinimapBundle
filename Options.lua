@@ -3,7 +3,8 @@
 -- The settings window, in the game's own style: a portrait frame with the icon
 -- in its corner. Open it by right-clicking the bundle button or with /bundle.
 --
---   above the inset  the switch, "Gathering: ON" or "OFF", and the version
+--   above the inset  the switch, "Gathering: ON" or "OFF"; "Settings for": all
+--                    characters, or this character only; and the version
 --   Panel            "Open on mouse-over", "Buttons per row", "Order"
 --   Bundle button    "Place on the minimap": where the bundle button sits round
 --                    the minimap (it can also be dragged there)
@@ -23,7 +24,7 @@ local _, ns = ...
 local Options = {}
 ns.Options = Options
 
-local WIDTH = 470
+local WIDTH = 500 -- (470 before 1.2.0; wider for "Settings for" above the inset)
 local INSET_TOP, INSET_BOTTOM = 60, 26 -- the inset's place in the window (ButtonFrameTemplate)
 -- The icon in the window's portrait: left, right, top, bottom. The opening (x 2
 -- to 60, y 0 to 58 of the 62 px picture) shows the icon from 3% to 97%.
@@ -37,6 +38,7 @@ local COLUMN_LEFT, COLUMN_GAP = 10, 6 -- the list's two columns in the inset
 local STAR, BOX = 16, 22
 local SLIDER_WIDTH, DROPDOWN_WIDTH = 170, 130
 local PLACE_WIDTH = 120 -- narrower: its value is a word ("Bottom right")
+local PROFILE_WIDTH = 130 -- "Settings for": All characters, This character
 local PLACE_STEPS = 359 -- whole degrees, 0 to 359
 local NOTE_SECONDS = 4 -- how long "Found 2 new buttons" stays in the status line
 local WHITE = { 1, 1, 1 }
@@ -369,6 +371,67 @@ local function SortControl(parent)
 	return dropdown
 end
 
+-- "Settings for": all characters, or this character only. The game's dropdown,
+-- or on an older client a button that switches between the two.
+local PROFILE_LABELS = { all = "All characters", character = "This character" }
+
+local function ProfileWord()
+	return ns.OwnSettings() and "character" or "all"
+end
+
+local function ChooseProfile(word)
+	if not ns.SetOwnSettings(word == "character") then
+		ns.Print("the game has not said this character's name yet. Try again in a moment.")
+	end
+end
+
+local function ProfileControl(parent)
+	local dropdown = TryFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+	if dropdown and type(dropdown.SetupMenu) == "function" and type(dropdown.GenerateMenu) == "function" then
+		Options.modern.dropdown = true
+		dropdown:SetWidth(PROFILE_WIDTH)
+		dropdown:SetupMenu(function(_, root)
+			for _, word in ipairs({ "all", "character" }) do
+				root:CreateRadio(PROFILE_LABELS[word], function(value)
+					return ProfileWord() == value
+				end, function(value)
+					ns.Safe("options", ChooseProfile, value)
+				end, word)
+			end
+		end)
+		dropdown.refresh = function(self)
+			if not (type(self.IsMenuOpen) == "function" and self:IsMenuOpen()) then
+				self:GenerateMenu()
+			end
+		end
+	else
+		if dropdown then
+			dropdown:Hide()
+		end
+		dropdown = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+		dropdown:SetSize(PROFILE_WIDTH, 22)
+		dropdown:SetScript("OnClick", function(self)
+			ClickSound()
+			ns.Safe("options", ChooseProfile, ProfileWord() == "all" and "character" or "all")
+			self:SetText(PROFILE_LABELS[ProfileWord()])
+		end)
+		dropdown.refresh = function(self)
+			self:SetText(PROFILE_LABELS[ProfileWord()])
+		end
+	end
+	controls.profile = dropdown
+	return dropdown
+end
+
+local function ProfileTooltip(self)
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	GameTooltip:SetText("Settings for", 1, 1, 1)
+	GameTooltip:AddLine("All characters: every character on this account has the same settings: the panel, the bundle button's place, which buttons are in the bundle, favorites and your own order.", 1, 0.82, 0, true)
+	GameTooltip:AddLine("This character: " .. (ns.character and ns.Echo(ns.character) or "this character")
+		.. " keeps its own. The first time, they start as a copy of the shared ones; going back to All characters keeps them for next time.", 1, 0.82, 0, true)
+	GameTooltip:Show()
+end
+
 local function BuildSettings()
 	Section(-10, "Panel")
 	local y = -PANEL_TOP
@@ -422,7 +485,7 @@ local function ListTooltip(row)
 	end
 	local where
 	if not entry.collected then
-		where = ns.db.excluded[entry.key] and "Left on the minimap." or "On the minimap."
+		where = ns.profile.excluded[entry.key] and "Left on the minimap." or "On the minimap."
 	elseif entry.frame:IsShown() then
 		where = "In the bundle."
 	else
@@ -431,7 +494,7 @@ local function ListTooltip(row)
 	GameTooltip:AddLine(ns.Echo(entry.key) .. (entry.libName and " (LibDBIcon)" or ""), 0.6, 0.6, 0.6)
 	GameTooltip:AddLine(where, 1, 1, 1)
 	GameTooltip:AddLine("Ticked: in the bundle. Unticked: it stays on the minimap.", 1, 0.82, 0, true)
-	GameTooltip:AddLine(ns.db.favorites[entry.key] and "A favorite: it comes first in the panel. Click the star to undo."
+	GameTooltip:AddLine(ns.profile.favorites[entry.key] and "A favorite: it comes first in the panel. Click the star to undo."
 		or "Click the star to make it a favorite: favorites come first in the panel.", 1, 0.82, 0, true)
 end
 
@@ -447,10 +510,10 @@ local function NewStar(row)
 	star:SetScript("OnClick", function(self)
 		ClickSound()
 		local key = self:GetParent().key
-		ns.Safe("options", ns.SetFavorite, key, not ns.db.favorites[key])
+		ns.Safe("options", ns.SetFavorite, key, not ns.profile.favorites[key])
 	end)
 	star.refresh = function(self)
-		ns.DrawStar(self.icon, ns.db.favorites[self:GetParent().key] == true, STAR)
+		ns.DrawStar(self.icon, ns.profile.favorites[self:GetParent().key] == true, STAR)
 	end
 	return star
 end
@@ -461,7 +524,7 @@ local function NewListRow()
 	row.star = NewStar(row)
 	row.star:SetPoint("LEFT", row, "LEFT", 4, 0)
 	row.check = Checkbox(row, "row:" .. (#listRows + 1), BOX, function()
-		return row.key ~= nil and not ns.db.excluded[row.key]
+		return row.key ~= nil and not ns.profile.excluded[row.key]
 	end, function(value)
 		ns.SetExcluded(row.key, not value)
 	end)
@@ -675,6 +738,19 @@ local function Build()
 	versionText:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -14, -36)
 	versionText:SetText("v" .. tostring(ns.version))
 	texts.version = versionText
+	-- Left of the version: whose settings these are.
+	local profile = ProfileControl(panel)
+	profile:SetPoint("RIGHT", versionText, "LEFT", -12, 0)
+	texts.profile = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+	texts.profile:SetPoint("RIGHT", profile, "LEFT", -6, 0)
+	texts.profile:SetText("Settings for")
+	local profileHover = CreateFrame("Frame", nil, panel)
+	profileHover:SetPoint("TOPLEFT", texts.profile, "TOPLEFT", -4, 6)
+	profileHover:SetPoint("BOTTOMRIGHT", texts.profile, "BOTTOMRIGHT", 4, -6)
+	profileHover:EnableMouse(true)
+	profileHover:SetScript("OnEnter", ProfileTooltip)
+	profileHover:SetScript("OnLeave", HideTooltip)
+	buttons.profileHover = profileHover
 
 	BuildSettings()
 

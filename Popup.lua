@@ -84,7 +84,7 @@ end
 
 -- A star on each favorite's cell, and the gold square behind a dragged button.
 local function UpdateMarks()
-	local favorites = ns.db.favorites
+	local favorites = ns.profile.favorites
 	local used = 0
 	for i = 1, #shownEntries do
 		local entry = shownEntries[i]
@@ -116,7 +116,7 @@ end
 -- Returns true when the panel was laid out again (its size may have changed).
 local function Layout(force)
 	local entries = ns.Collector.Entries()
-	local favorites = ns.db.favorites
+	local favorites = ns.profile.favorites
 	local shown, parts = {}, {}
 	for i = 1, #entries do
 		local entry = entries[i]

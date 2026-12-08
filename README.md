@@ -14,6 +14,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
 - **Buttons per row**, from 1 to 8.
 - **Leave any button on the minimap**, or turn gathering off: every button goes back exactly where it was, with its own drag and position.
 - A settings window in the game's own style, with every button listed: a star to make it a favorite, a box to keep it in the bundle.
+- **Settings for all characters, or one.** At the top of the settings window, **Settings for** picks **All characters** (the same on every character of your account, as before) or **This character**: that character keeps its own, starting as a copy of the shared ones. The panel's settings, the bundle button's place, which buttons are in the bundle, favorites, your own order and the frames you added by hand all follow the choice.
 
 ## Install
 
@@ -45,8 +46,9 @@ Made for **World of Warcraft: Forever** (interface 16001).
 | `/bundle move <button> <place>` | Puts a button at a place in the order (1 is first) |
 | `/bundle leave <button>`, `take <button>` | Leaves a button on the minimap, or takes it back into the bundle |
 | `/bundle add <frame name>`, `remove <frame name>` | Takes in a button it does not find by itself, or stops |
+| `/bundle profile all`, `character` | Settings shared by all your characters, or this character's own |
 | `/bundle status` | What it is doing now |
-| `/bundle reset` | Settings back to how they came, and the bundle button back in its place (your favorites, your order and the buttons you left out are kept) |
+| `/bundle reset` | Settings back to how they came, and the bundle button back in its place (your favorites, your order and the buttons you left out are kept; only the settings in use: this character's own, or the shared ones) |
 | `/bundle debug` | What to send when something is wrong |
 | `/bundle help` | The list of commands |
 
@@ -61,7 +63,7 @@ A `<button>` can be its name as `/bundle list` shows it, or part of it: `/bundle
 
 ## Privacy
 
-MinimapBundle saves only its own settings, account-wide, in `MinimapBundleDB` in your SavedVariables folder: the settings, where the bundle button sits, which buttons are favorites or left on the minimap, your own order, the frames you added by hand, and the last 20 errors it met (for `/bundle debug`). It sends nothing anywhere: no chat messages, no addon messages, no network.
+MinimapBundle saves only its own settings, account-wide, in `MinimapBundleDB` in your SavedVariables folder: the settings, where the bundle button sits, which buttons are favorites or left on the minimap, your own order, the frames you added by hand, the same again for each character that has its own (under its name and realm), and the last 20 errors it met (for `/bundle debug`). It sends nothing anywhere: no chat messages, no addon messages, no network.
 
 ## Development
 

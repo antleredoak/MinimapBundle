@@ -180,6 +180,8 @@ end)
 --   manual     [frame name] = true for frames added by hand with /bundle add
 --   favorites  [frame name] = true for buttons that come first in the panel
 --   order      frame names in the user's own order (used when sort is "custom")
+--   characters ["Name - Realm"] = a character's own settings (see "Settings for
+--              all characters, or this character only" below)
 --   schema     1
 --   welcomed   the one-time chat line has been shown
 --   errors     the last 20 errors, for /bundle debug
@@ -210,7 +212,7 @@ local SCHEMA = 1
 local DEFAULT_ANGLE = 225 -- the bundle button's place on the minimap's ring, in degrees
 local KNOWN = {
 	settings = true, minimap = true, excluded = true, manual = true, favorites = true, order = true,
-	schema = true, welcomed = true, errors = true,
+	characters = true, schema = true, welcomed = true, errors = true,
 }
 local LISTS = { "excluded", "manual", "favorites" }
 
@@ -225,22 +227,19 @@ local function Clamp(key, value)
 	return math.max(limits[1], math.min(limits[2], value))
 end
 
-local function InitDB()
-	if type(MinimapBundleDB) ~= "table" then
-		MinimapBundleDB = {}
-	end
-	local db = MinimapBundleDB
-	for key in pairs(db) do
-		if not KNOWN[key] then
-			db[key] = nil
+-- The keys of one set of settings: the shared ones at the top of
+-- MinimapBundleDB, or a character's own in MinimapBundleDB.characters.
+local PROFILE_KEYS = { "settings", "minimap", "excluded", "manual", "favorites", "order" }
+
+-- One set of settings made sound: every setting there, of the right kind and
+-- within its limits; the lists of buttons; the order; the bundle button's place.
+local function RepairProfile(p)
+	for _, key in ipairs(PROFILE_KEYS) do
+		if type(p[key]) ~= "table" then
+			p[key] = {}
 		end
 	end
-	for _, key in ipairs({ "settings", "minimap", "excluded", "manual", "favorites", "order", "errors" }) do
-		if type(db[key]) ~= "table" then
-			db[key] = {}
-		end
-	end
-	local s = db.settings
+	local s = p.settings
 	for key in pairs(s) do
 		if ns.DEFAULTS[key] == nil then
 			s[key] = nil
@@ -259,7 +258,7 @@ local function InitDB()
 	end
 	-- The lists of buttons: frame names, each marked true.
 	for _, list in ipairs(LISTS) do
-		local t = db[list]
+		local t = p[list]
 		for key, value in pairs(t) do
 			if type(key) ~= "string" or key == "" or value ~= true then
 				t[key] = nil
@@ -268,24 +267,103 @@ local function InitDB()
 	end
 	-- The saved order is a plain list of frame names, each of them once.
 	local order, seen = {}, {}
-	for i = 1, #db.order do
-		local key = db.order[i]
+	for i = 1, #p.order do
+		local key = p.order[i]
 		if type(key) == "string" and key ~= "" and not seen[key] then
 			seen[key] = true
 			order[#order + 1] = key
 		end
 	end
-	db.order = order
-	if not Finite(db.minimap.angle) then
-		db.minimap.angle = DEFAULT_ANGLE
+	p.order = order
+	if not Finite(p.minimap.angle) then
+		p.minimap.angle = DEFAULT_ANGLE
 	end
-	db.minimap.angle = db.minimap.angle % 360
-	for key in pairs(db.minimap) do
+	p.minimap.angle = p.minimap.angle % 360
+	for key in pairs(p.minimap) do
 		if key ~= "angle" then
-			db.minimap[key] = nil
+			p.minimap[key] = nil
 		end
 	end
-	db.minimap.hide = false -- the bundle button is the way in; it is never hidden while gathering is on
+	p.minimap.hide = false -- the bundle button is the way in; it is never hidden while gathering is on
+end
+
+-- A copy of a saved value, tables and all (a character's own settings start as
+-- a copy of the shared ones, and must not share tables with them).
+local function Copy(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for k, v in pairs(value) do
+		out[k] = Copy(v)
+	end
+	return out
+end
+
+local function CopyProfile(from, to)
+	for _, key in ipairs(PROFILE_KEYS) do
+		to[key] = Copy(from[key])
+	end
+end
+
+-- The characters' own settings: entries named "Name - Realm", each with
+--   own       true while that character uses its own settings
+--   settings, minimap, excluded, manual, favorites, order   its own (kept
+--             when it goes back to the shared ones, for next time)
+local CHARACTER_KEYS = { own = true }
+for _, key in ipairs(PROFILE_KEYS) do
+	CHARACTER_KEYS[key] = true
+end
+
+local function RepairCharacters(db)
+	if type(db.characters) ~= "table" then
+		db.characters = {}
+	end
+	local characters = db.characters
+	for name, entry in pairs(characters) do
+		if type(name) ~= "string" or name == "" or type(entry) ~= "table" then
+			characters[name] = nil
+		else
+			for key in pairs(entry) do
+				if not CHARACTER_KEYS[key] then
+					entry[key] = nil
+				end
+			end
+			entry.own = entry.own == true or nil
+			if type(entry.settings) == "table" or entry.own then
+				-- Its own settings: in use, or kept. Own, but lost (a damaged
+				-- file): it starts again from the shared ones.
+				if type(entry.settings) ~= "table" then
+					CopyProfile(db, entry)
+				end
+				RepairProfile(entry)
+			else
+				for _, key in ipairs(PROFILE_KEYS) do
+					entry[key] = nil
+				end
+			end
+			if next(entry) == nil then
+				characters[name] = nil
+			end
+		end
+	end
+end
+
+local function InitDB()
+	if type(MinimapBundleDB) ~= "table" then
+		MinimapBundleDB = {}
+	end
+	local db = MinimapBundleDB
+	for key in pairs(db) do
+		if not KNOWN[key] then
+			db[key] = nil
+		end
+	end
+	if type(db.errors) ~= "table" then
+		db.errors = {}
+	end
+	RepairProfile(db)
+	RepairCharacters(db)
 	local errors = {}
 	for i = 1, #db.errors do
 		if type(db.errors[i]) == "table" then
@@ -299,7 +377,104 @@ local function InitDB()
 	db.welcomed = db.welcomed == true or nil
 	db.schema = SCHEMA
 	ns.db = db
-	ns.settings = s
+	ns.UseProfile()
+end
+
+-- ---------------------------------------------------------------------------
+-- Settings for all characters, or this character only
+-- ---------------------------------------------------------------------------
+-- The settings at the top of MinimapBundleDB (settings, minimap, excluded,
+-- manual, favorites, order) are shared by every character on the account. A
+-- character can have its own instead, in MinimapBundleDB.characters["Name -
+-- Realm"]. The first time it takes them, they start as a copy of the shared
+-- ones, so nothing changes until something is changed; going back to the
+-- shared ones keeps its own for next time. ns.profile is the set in use
+-- (MinimapBundleDB itself, or the character's entry), and ns.settings its
+-- settings.
+
+-- This character's name and realm ("Name - Realm"), or nil while the game has
+-- not said them yet.
+local function CharacterKey()
+	local name = ns.Text(ns.Call(UnitName, "player"))
+	local realm = ns.Text(ns.Call(GetRealmName))
+	if not name or name == "" or not realm or realm == "" then
+		return nil
+	end
+	return name .. " - " .. realm
+end
+
+-- Points ns.profile and ns.settings at the settings in use, and the bundle
+-- button at its place in them.
+function ns.UseProfile()
+	local db = ns.db
+	ns.character = ns.character or CharacterKey()
+	local entry = ns.character and db.characters[ns.character]
+	if entry and entry.own and type(entry.settings) == "table" then
+		ns.profile = entry
+	else
+		ns.profile = db
+	end
+	ns.settings = ns.profile.settings
+	local button = ns.button
+	if button then
+		button.settings = ns.profile.minimap
+		button:SetShown(ns.settings.enabled)
+		if ns.settings.enabled then
+			ns.MinimapButton.Place(button)
+		end
+	end
+end
+
+-- Whether this character uses its own settings.
+function ns.OwnSettings()
+	return ns.profile ~= nil and ns.profile ~= ns.db
+end
+
+-- How many characters have their own settings in use (for /bundle debug).
+function ns.CountOwnSettings()
+	local n = 0
+	for _, entry in pairs(ns.db.characters) do
+		if entry.own then
+			n = n + 1
+		end
+	end
+	return n
+end
+
+-- Settings for all characters (own false) or this character only (own true).
+-- The first time a character takes its own, they start as a copy of the
+-- shared ones; going back keeps its own for next time. The buttons are then
+-- gathered, left out and ordered as the settings in use say. False while the
+-- game has not said the character's name.
+function ns.SetOwnSettings(own)
+	ns.character = ns.character or CharacterKey()
+	local key = ns.character
+	if not key then
+		return false
+	end
+	local characters = ns.db.characters
+	local entry = characters[key]
+	if own then
+		if not entry then
+			entry = {}
+			characters[key] = entry
+		end
+		if type(entry.settings) ~= "table" then
+			CopyProfile(ns.db, entry)
+		end
+		entry.own = true
+	elseif entry then
+		entry.own = nil
+	end
+	ns.UseProfile()
+	if not ns.settings.enabled then
+		ns.Popup.Close(true)
+	end
+	ns.Collector.Scan() -- frames this character added by hand
+	ns.Collector.Sort()
+	ns.Collector.Apply()
+	ns.Options.Refresh()
+	return true
 end
 
 -- ---------------------------------------------------------------------------
@@ -357,7 +532,7 @@ local function CreateButton()
 	ns.button = ns.MinimapButton.Create({
 		name = ns.BUTTON_NAME,
 		label = ns.title,
-		settings = ns.db.minimap,
+		settings = ns.profile.minimap,
 		defaultAngle = DEFAULT_ANGLE,
 		icon = ns.ICON,
 		onClick = function(mouseButton)
@@ -464,7 +639,7 @@ function ns.SetExcluded(key, excluded)
 	if type(key) ~= "string" then
 		return false
 	end
-	ns.db.excluded[key] = excluded and true or nil
+	ns.profile.excluded[key] = excluded and true or nil
 	ns.Collector.Apply()
 	ns.Options.Refresh()
 	return true
@@ -501,7 +676,7 @@ function ns.SetFavorite(key, favorite)
 	if type(key) ~= "string" then
 		return false
 	end
-	ns.db.favorites[key] = favorite and true or nil
+	ns.profile.favorites[key] = favorite and true or nil
 	ns.Collector.Sort()
 	ns.Popup.Refresh()
 	ns.Options.Refresh()
@@ -525,7 +700,7 @@ end
 -- 180 at the bottom, 270 on the left). The saved angle is the shared button's
 -- own: counter-clockwise from the right, so 0 at the top is 90 saved.
 function ns.GetPlace()
-	return (90 - ns.db.minimap.angle) % 360
+	return (90 - ns.profile.minimap.angle) % 360
 end
 
 -- The eight ways round the minimap, from the top, clockwise.
@@ -543,7 +718,7 @@ function ns.SetPlace(place)
 	if not Finite(place) then
 		return false
 	end
-	ns.db.minimap.angle = (90 - place) % 360
+	ns.profile.minimap.angle = (90 - place) % 360
 	if ns.button then
 		ns.MinimapButton.Place(ns.button)
 	end
@@ -554,12 +729,13 @@ end
 
 -- The settings back to how they came, and the bundle button back in its first
 -- place. The lists stay: favorites, the user's own order, the buttons left on
--- the minimap and the frames added by hand.
+-- the minimap and the frames added by hand. Only the settings in use: this
+-- character's own, or the shared ones.
 function ns.ResetSettings()
 	for key, default in pairs(ns.DEFAULTS) do
 		ns.settings[key] = default
 	end
-	ns.db.minimap.angle = DEFAULT_ANGLE
+	ns.profile.minimap.angle = DEFAULT_ANGLE
 	ns.SetEnabled(true)
 	ns.Collector.Sort()
 	ns.Popup.Refresh()
@@ -599,10 +775,34 @@ end)
 ns.On("PLAYER_LOGIN", function()
 	if not ns.db then
 		InitDB()
+	elseif not ns.character then
+		ns.UseProfile() -- the character's name was not known yet when the settings were read
 	end
 	CreateButton()
 	ns.Popup.Create()
 	started = true
+	if not ns.character then
+		-- The game had not said the character's name yet: it is asked again
+		-- every 2 seconds for a minute, and its own settings (if it has them)
+		-- taken once it answers.
+		local tries = 0
+		local function Ask()
+			tries = tries + 1
+			ns.UseProfile()
+			if ns.character then
+				if ns.OwnSettings() then
+					ns.SetOwnSettings(true) -- gathers, leaves out and orders as its own say
+				end
+			elseif tries < 30 then
+				C_Timer.After(2, function()
+					ns.Safe("character", Ask)
+				end)
+			end
+		end
+		C_Timer.After(2, function()
+			ns.Safe("character", Ask)
+		end)
+	end
 	if not ns.db.welcomed then
 		-- Once: the other buttons have just left the minimap, so say where they went.
 		ns.db.welcomed = true
@@ -668,6 +868,7 @@ local function PrintHelp()
 	print("  " .. Y("/bundle move <button> <place>") .. " - put a button at a place in the order (1 is first)")
 	print("  " .. Y("/bundle leave <button>") .. ", " .. Y("take <button>") .. " - leave a button on the minimap, or take it back into the bundle")
 	print("  " .. Y("/bundle add <frame name>") .. ", " .. Y("remove <frame name>") .. " - take in a button it does not find by itself, or stop")
+	print("  " .. Y("/bundle profile all") .. " or " .. Y("character") .. " - settings shared by all your characters, or this character's own")
 	print("  " .. Y("/bundle status") .. ", " .. Y("/bundle reset") .. " (settings back to how they came), " .. Y("/bundle debug") .. " (what to send when something is wrong)")
 end
 
@@ -680,16 +881,51 @@ local function PrintList()
 		if entry.broken then
 			where = "on the minimap (it could not be moved: " .. Y("/bundle debug") .. " says why)"
 		elseif not entry.collected then
-			where = "on the minimap" .. (ns.db.excluded[entry.key] and " (left out)" or "")
+			where = "on the minimap" .. (ns.profile.excluded[entry.key] and " (left out)" or "")
 		elseif entry.frame:IsShown() then
 			where = "in the bundle"
 		else
 			where = "in the bundle, hidden by its own addon"
 		end
-		if ns.db.favorites[entry.key] then
+		if ns.profile.favorites[entry.key] then
 			where = where .. ", " .. Y("favorite")
 		end
 		print(string.format("  %d. %s |cff999999(%s)|r - %s", i, Echo(entry.label), Echo(entry.key), where))
+	end
+end
+
+-- Whose settings are in use, in one line.
+local function ProfileLine()
+	if ns.OwnSettings() then
+		return "Settings: this character's own (" .. Echo(ns.character) .. ")."
+	end
+	return "Settings: shared by all characters."
+end
+
+-- /bundle profile: the words for "all characters" (false) and "this character" (true).
+local PROFILE_WORDS = {
+	all = false, allcharacters = false, shared = false, account = false, everyone = false,
+	character = true, thischaracter = true, char = true, me = true, own = true, mine = true,
+}
+
+local function HandleProfile(rest)
+	local own = PROFILE_WORDS[string.lower(string.gsub(rest or "", "[%s%-_]", ""))]
+	if own == nil then
+		ns.Print(ProfileLine() .. " Use " .. Y("/bundle profile character") .. " to give this character its own, or "
+			.. Y("/bundle profile all") .. " to share them with all your characters.")
+		return
+	end
+	local had = ns.OwnSettings()
+	if not ns.SetOwnSettings(own) then
+		ns.Print("the game has not said this character's name yet. Try again in a moment.")
+		return
+	end
+	if own then
+		ns.Print("this character (" .. Echo(ns.character) .. ") has its own settings" .. (had and "" or ", starting from the shared ones")
+			.. ". Changes now leave your other characters alone; " .. Y("/bundle profile all") .. " goes back to the shared ones.")
+	else
+		ns.Print("this character uses the settings shared by all characters" .. (had and (". Its own are kept for "
+			.. Y("/bundle profile character") .. ".") or "."))
 	end
 end
 
@@ -697,6 +933,7 @@ local function PrintStatus()
 	local inBundle, hidden, left = ns.Counts()
 	ns.Print("version " .. ns.version .. ". Gathering " .. OnOff(ns.settings.enabled) .. ", open by pointing " .. OnOff(ns.settings.hover)
 		.. ", " .. ns.settings.columns .. " per row, order " .. ns.SORT_LABELS[ns.settings.sort] .. ". " .. PlaceText() .. ".")
+	print("  " .. ProfileLine() .. " (" .. Y("/bundle profile") .. ")")
 	print("  " .. Plural(inBundle, "button") .. " in the bundle" .. (hidden > 0 and (", " .. hidden .. " hidden by its own addon") or "")
 		.. ", " .. left .. " on the minimap. " .. (ns.Popup.IsOpen() and ("The panel is open" .. (ns.Popup.IsPinned() and " (kept open)." or ".")) or "The panel is closed."))
 end
@@ -705,6 +942,8 @@ local function PrintDebug()
 	local inBundle, hidden, left = ns.Counts()
 	ns.Print("debug, version " .. ns.version .. ". Gathering " .. OnOff(ns.settings.enabled) .. "; " .. inBundle .. " in, "
 		.. hidden .. " hidden, " .. left .. " on the minimap; LibDBIcon " .. (ns.Collector.HasLibrary() and "found" or "not found") .. ".")
+	print(string.format("  %s Character: %s; %d with their own settings.", ProfileLine(), Echo(ns.character or "not known yet"),
+		ns.CountOwnSettings()))
 	local entries = ns.Collector.Entries()
 	for i = 1, #entries do
 		local entry = entries[i]
@@ -712,7 +951,7 @@ local function PrintDebug()
 		local parentName = parent and ns.Text(ns.Call(parent.GetName, parent)) or "?"
 		print(string.format("  %s: %s, parent %s, shown %s%s%s", Echo(entry.key), entry.collected and "in" or "out",
 			Echo(parentName), tostring(ns.Known(ns.Call(entry.frame.IsShown, entry.frame))),
-			entry.libName and ", LibDBIcon" or "", ns.db.manual[entry.key] and ", added by hand" or "")
+			entry.libName and ", LibDBIcon" or "", ns.profile.manual[entry.key] and ", added by hand" or "")
 			.. (entry.broken and ", could not be moved" or ""))
 	end
 	local errors = ns.db.errors
@@ -860,7 +1099,7 @@ local function HandleSlash(msg)
 		local now = ns.Collector.IndexOf(entry)
 		local note = ""
 		if now ~= place then
-			note = ns.db.favorites[entry.key] and " (favorites stay together at the front)" or " (favorites come first)"
+			note = ns.profile.favorites[entry.key] and " (favorites stay together at the front)" or " (favorites come first)"
 		end
 		ns.Print(Echo(entry.label) .. " is number " .. now .. " of " .. count .. note .. ". Order: " .. ns.SORT_LABELS[ns.settings.sort] .. ".")
 	elseif command == "add" or command == "remove" then
@@ -883,9 +1122,12 @@ local function HandleSlash(msg)
 			ns.Print("\"" .. Echo(rest) .. "\" is left on the minimap. " .. Y("/bundle take " .. Echo(rest)) .. " takes it back.")
 		end
 		ns.Options.Refresh()
+	elseif command == "profile" or command == "profiles" then
+		HandleProfile(rest)
 	elseif command == "reset" then
 		ns.ResetSettings()
-		ns.Print("settings back to how they came, and the bundle button back in its first place. Your favorites, your own order and the buttons you left on the minimap are kept.")
+		ns.Print("settings back to how they came, and the bundle button back in its first place. Your favorites, your own order and the buttons you left on the minimap are kept."
+			.. (ns.OwnSettings() and " (This character's own settings; the shared ones are as they were.)" or ""))
 	else
 		ns.Print("unknown command \"" .. Echo(command) .. "\".")
 		PrintHelp()

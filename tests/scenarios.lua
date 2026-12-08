@@ -1567,6 +1567,291 @@ local function Rng(seed)
 	end
 end
 
+-- ---------------------------------------------------------------------------
+-- Settings for all characters, or this character only
+-- ---------------------------------------------------------------------------
+
+local ME = "Testchar - Testrealm"
+-- Logs in a character (after a reload, which starts the game again), with the usual buttons.
+local function As(name, realm, extra)
+	return function()
+		M.character = { name = name, realm = realm or "Testrealm" }
+		StandardButtons()
+		if extra then extra() end
+	end
+end
+
+Scenario("characters: shared by default; one character takes its own, starting from the shared ones", function()
+	local ns = BootQuiet()
+	eq(ns.OwnSettings(), false, "shared by default")
+	eq(next(MinimapBundleDB.characters), nil, "no character has anything of its own yet")
+	Slash("leave tally")
+	Slash("profile character")
+	eq(ns.OwnSettings(), true, "own")
+	local mine = MinimapBundleDB.characters[ME]
+	ok(mine ~= nil and mine.own == true, "saved under the character's name and realm")
+	eq(mine.excluded.TallyMinimapButton, true, "started as a copy: Tally left out")
+	ok(mine.excluded ~= MinimapBundleDB.excluded and mine.settings ~= MinimapBundleDB.settings, "a copy, not the same tables")
+	eq(TallyMinimapButton:GetParent(), Minimap, "nothing changes: Tally still on the minimap")
+	ok(Said("starting from the shared ones"), "says where they came from")
+	Slash("take tally")
+	Slash("favorite tradeskill")
+	Slash("columns 2")
+	ok(In(TallyMinimapButton), "its own: Tally in the bundle")
+	eq(ns.Collector.Entries()[1].key, "LibDBIcon10_TradeSkillMaster", "its favorite first")
+	eq(MinimapBundleDB.excluded.TallyMinimapButton, true, "the shared ones still leave it out")
+	eq(MinimapBundleDB.favorites.LibDBIcon10_TradeSkillMaster, nil, "no favorite there")
+	eq(MinimapBundleDB.settings.columns, 4, "the shared number per row")
+
+	-- Another character on the same account: the shared ones.
+	ns = Boot({ db = MinimapBundleDB, reload = true, before = As("Alt") })
+	eq(ns.OwnSettings(), false, "another character: shared")
+	eq(TallyMinimapButton:GetParent(), Minimap, "Tally left out")
+	eq(ns.settings.columns, 4, "4 per row")
+	eq(MinimapBundleDB.characters["Alt - Testrealm"], nil, "nothing saved for a character that did not ask")
+
+	-- The first character again: its own.
+	ns = Boot({ db = MinimapBundleDB, reload = true, before = As("Testchar") })
+	eq(ns.OwnSettings(), true, "the first character again: own")
+	ok(In(TallyMinimapButton), "Tally in the bundle")
+	eq(ns.settings.columns, 2, "2 per row")
+	eq(ns.Collector.Entries()[1].key, "LibDBIcon10_TradeSkillMaster", "its favorite first after a reload")
+
+	-- Back to the shared ones, keeping its own; then its own again.
+	Slash("profile all")
+	eq(ns.OwnSettings(), false, "shared again")
+	eq(TallyMinimapButton:GetParent(), Minimap, "Tally back on the minimap at once")
+	eq(ns.Collector.Entries()[1].key, "LibDBIcon10_DBM", "no favorite: A to Z at once")
+	eq(MinimapBundleDB.characters[ME].own, nil, "its own no longer in use")
+	eq(MinimapBundleDB.characters[ME].settings.columns, 2, "but kept")
+	ok(Said("Its own are kept"), "says they are kept")
+	Slash("profile character")
+	ok(In(TallyMinimapButton), "taken again: the kept ones")
+	eq(ns.settings.columns, 2, "not a new copy")
+	eq(ns.Collector.Entries()[1].key, "LibDBIcon10_TradeSkillMaster", "its favorite first again")
+end)
+
+Scenario("characters: gathering, the bundle button and its place follow the settings in use", function()
+	local ns = BootQuiet()
+	Slash("place bottom left")
+	Slash("profile character")
+	Slash("place top")
+	Slash("off")
+	eq(Bundle():IsShown(), false, "its own: gathering off, the bundle button hidden")
+	eq(TallyMinimapButton:GetParent(), Minimap, "and every button on the minimap")
+	ok(ns.button.settings == MinimapBundleDB.characters[ME].minimap, "the button keeps its place in this character's settings")
+	Slash("profile all")
+	eq(Bundle():IsShown(), true, "shared: gathering on, the button back")
+	ok(In(TallyMinimapButton), "the buttons gathered again")
+	eq(math.floor(ns.GetPlace() + 0.5), 225, "at the shared place")
+	ok(ns.button.settings == MinimapBundleDB.minimap, "the shared place")
+	Slash("profile character")
+	eq(Bundle():IsShown(), false, "own again: off")
+	Slash("on")
+	eq(math.floor(ns.GetPlace() + 0.5), 0, "at its own place")
+	eq(MinimapBundleDB.minimap.angle, 225, "the shared place untouched")
+	-- Gathering off in the shared ones, on in its own: the panel can still be opened.
+	Slash("profile all")
+	Slash("off")
+	Slash("profile character")
+	eq(Bundle():IsShown(), true, "own: on")
+	ok(In(TallyMinimapButton), "gathered")
+end)
+
+Scenario("characters: a frame added by hand belongs to the settings that added it", function()
+	local function Odd()
+		M.HandButton("OddLauncher", { parent = MinimapBackdrop, size = 60, angle = 300 }) -- too big for the scan
+	end
+	local ns = BootQuiet({ before = function() StandardButtons(); Odd() end })
+	Slash("profile character")
+	Slash("add OddLauncher")
+	ok(In(OddLauncher), "added in its own")
+	eq(MinimapBundleDB.manual.OddLauncher, nil, "not in the shared ones")
+	Slash("profile all")
+	eq(OddLauncher:GetParent(), MinimapBackdrop, "shared: back where it was")
+	Slash("profile character")
+	ok(In(OddLauncher), "own: taken in again")
+	-- After a reload, on another character: not taken.
+	ns = Boot({ db = MinimapBundleDB, reload = true, before = As("Alt", nil, Odd) })
+	eq(OddLauncher:GetParent(), MinimapBackdrop, "another character: left alone")
+	-- And on the first: found again from its own list, and still its own.
+	ns = Boot({ db = MinimapBundleDB, reload = true, before = As("Testchar", nil, Odd) })
+	ok(In(OddLauncher), "the first character: found again")
+	Slash("profile all")
+	eq(OddLauncher:GetParent(), MinimapBackdrop, "found from its own list: still not the shared ones'")
+	-- Starting from the shared ones, its own list is looked through on the switch.
+	ns = Boot({ db = MinimapBundleDB, reload = true, before = As("Testchar", nil, Odd) })
+	eq(ns.OwnSettings(), false, "shared")
+	eq(OddLauncher:GetParent(), MinimapBackdrop, "not taken")
+	Slash("profile character")
+	ok(In(OddLauncher), "own: taken in at the switch")
+	-- A button the scan would find, added by hand before it did: gathered either way.
+	local late = M.HandButton("LateMinimapButton", { angle = 100 })
+	local lib = M.LibIcon("Lately", "Lately")
+	Slash("add LateMinimapButton")
+	Slash("add LibDBIcon10_Lately")
+	ok(In(late) and In(lib), "added by hand in its own")
+	Wait(1)
+	Slash("profile all")
+	ok(In(late), "a button the scan finds is gathered in the shared ones too")
+	ok(In(lib), "and a library button")
+end)
+
+Scenario("characters: reset puts back only the settings in use", function()
+	local ns = BootQuiet()
+	Slash("columns 6")
+	Slash("profile character")
+	Slash("columns 2")
+	Slash("reset")
+	eq(ns.OwnSettings(), true, "still its own")
+	eq(ns.settings.columns, 4, "its own back to how they came")
+	eq(MinimapBundleDB.settings.columns, 6, "the shared ones untouched")
+	ok(Said("This character's own settings"), "says whose")
+end)
+
+Scenario("characters: /bundle profile", function()
+	local ns = BootQuiet()
+	Slash("profile")
+	ok(string.find(LastChat(), "Settings: shared by all characters.", 1, true) ~= nil, "says whose")
+	ok(string.find(LastChat(), "/bundle profile character", 1, true) ~= nil, "and how to change it")
+	for _, words in ipairs({ "this character", "Character", "me", "own", "char" }) do
+		Slash("profile all")
+		Slash("profile " .. words)
+		eq(ns.OwnSettings(), true, "\"" .. words .. "\": its own")
+	end
+	for _, words in ipairs({ "all characters", "shared", "ALL", "account" }) do
+		Slash("profile character")
+		Slash("profile " .. words)
+		eq(ns.OwnSettings(), false, "\"" .. words .. "\": shared")
+	end
+	Slash("profile maybe|cffff0000")
+	eq(ns.OwnSettings(), false, "a refusal changes nothing")
+	ok(string.find(LastChat(), "/bundle profile all", 1, true) ~= nil, "says what to type")
+	ok(string.find(LastChat(), "|cffff0000", 1, true) == nil, "the typed text is not echoed raw")
+	Slash("profiles character")
+	eq(ns.OwnSettings(), true, "profiles works too")
+	ok(string.find(LastChat(), ME, 1, true) ~= nil, "names the character")
+	local before = ChatCount("Settings: this character's own (" .. ME .. ").")
+	Slash("status")
+	eq(ChatCount("Settings: this character's own (" .. ME .. ")."), before + 1, "status says whose")
+	Slash("debug")
+	ok(Said("1 with their own settings"), "debug counts them")
+	Slash("help")
+	ok(Said("/bundle profile all"), "help lists it")
+end)
+
+Scenario("characters: the name not known yet", function()
+	local ns = BootQuiet({ db = { welcomed = true, characters = { [ME] = { own = true, settings = { columns = 2 }, excluded = { TallyMinimapButton = true } } } },
+		before = function() M.character.nameUnknown = true; StandardButtons() end })
+	eq(ns.OwnSettings(), false, "the shared ones until the game says who is playing")
+	ok(In(TallyMinimapButton), "Tally gathered, as the shared ones say")
+	Slash("profile character")
+	ok(Said("has not said this character's name yet"), "a refusal says why")
+	M.character.nameUnknown = nil
+	Wait(3)
+	eq(ns.OwnSettings(), true, "a moment after login its own are taken")
+	eq(ns.settings.columns, 2, "its own setting")
+	eq(TallyMinimapButton:GetParent(), Minimap, "and Tally left out, as its own say")
+	-- Not known when the addon loads, known at login: its own at once.
+	Reload()
+	M.character.nameUnknown = true
+	MinimapBundleDB = { welcomed = true, characters = { [ME] = { own = true, settings = { columns = 3 } } } }
+	StandardButtons()
+	ns = M.LoadAddon(ADDON_NAME, ADDON_FILES)
+	M.Fire("ADDON_LOADED", ADDON_NAME)
+	eq(ns.OwnSettings(), false, "at load: not known, shared")
+	M.character.nameUnknown = nil
+	M.Fire("PLAYER_LOGIN")
+	eq(ns.OwnSettings(), true, "at login: its own, at once")
+	eq(ns.settings.columns, 3, "its own setting")
+	-- Secret, empty, no realm: not known; nothing saved.
+	for _, how in ipairs({ "nameSecret", "nameEmpty", "noRealm" }) do
+		ns = BootQuiet({ reload = true, before = function() M.character[how] = true; StandardButtons() end })
+		Slash("profile character")
+		eq(ns.OwnSettings(), false, how .. ": refused")
+		eq(next(MinimapBundleDB.characters), nil, how .. ": nothing saved")
+	end
+end)
+
+Scenario("characters: saved data repaired", function()
+	local ns = BootQuiet({ db = { welcomed = true, characters = "x" } })
+	eq(type(MinimapBundleDB.characters), "table", "not a table: an empty list")
+	ns = BootQuiet({ reload = true, db = { welcomed = true, settings = { columns = 3 }, excluded = { TallyMinimapButton = true }, characters = {
+		[5] = { own = true, settings = {} },
+		[""] = { own = true, settings = {} },
+		["A - R"] = "x",
+		["B - R"] = { own = 1, excluded = { X = true } },
+		[ME] = { own = true, junk = 1 },
+		["D - R"] = { own = true, settings = { columns = 0 / 0, sort = "odd", nonsense = 1 }, minimap = { angle = 1 / 0, hide = true },
+			favorites = { [3] = true, Y = "yes", Z = true }, order = { "Z", 4, "Z", "W" } },
+		["E - R"] = { settings = { hover = false } },
+	} } })
+	local c = MinimapBundleDB.characters
+	eq(c[5], nil, "a key that is not a name: dropped")
+	eq(c[""], nil, "an empty name: dropped")
+	eq(c["A - R"], nil, "not a table: dropped")
+	eq(c["B - R"], nil, "not own, no settings: dropped")
+	eq(c[ME].junk, nil, "unknown keys dropped")
+	eq(c[ME].settings.columns, 3, "own but lost: a copy of the shared ones")
+	eq(c[ME].excluded.TallyMinimapButton, true, "and of their lists")
+	eq(ns.OwnSettings(), true, "and in use")
+	local d = c["D - R"]
+	eq(d.settings.columns, 4, "NaN: the default")
+	eq(d.settings.sort, "name", "not an order: the default")
+	eq(d.settings.nonsense, nil, "unknown settings dropped")
+	eq(d.minimap.angle, 225, "infinite angle: the default")
+	eq(d.minimap.hide, false, "the bundle button is never hidden")
+	eq(d.favorites[3], nil, "a list key that is not a name: dropped")
+	eq(d.favorites.Y, nil, "not true: dropped")
+	eq(d.favorites.Z, true, "kept")
+	eq(table.concat(d.order, ","), "Z,W", "the order: names, once each")
+	eq(type(d.excluded), "table", "missing lists made")
+	eq(c["E - R"].own, nil, "kept, not in use")
+	eq(c["E - R"].settings.hover, false, "kept settings kept")
+	eq(c["E - R"].settings.columns, 4, "and made whole")
+	-- An older file (1.1.0): no characters at all.
+	ns = BootQuiet({ reload = true, db = { welcomed = true, schema = 1, settings = { columns = 5 }, favorites = { TallyMinimapButton = true } } })
+	eq(ns.OwnSettings(), false, "an older file: shared")
+	eq(ns.settings.columns, 5, "its settings kept")
+	eq(MinimapBundleDB.favorites.TallyMinimapButton, true, "and its lists")
+end)
+
+Scenario("characters: Settings for in the window", function()
+	local ns = BootQuiet()
+	Slash("leave tally")
+	local controls = Window(ns)
+	local profile = controls.profile
+	ok(profile ~= nil, "a Settings for choice")
+	eq(profile.text, "All characters", "shows All characters")
+	eq(ns.Options.Texts().profile:GetText(), "Settings for", "its name")
+	M.PickMenu(profile, "This character")
+	eq(ns.OwnSettings(), true, "picking This character gives it its own")
+	eq(profile.text, "This character", "and says so")
+	local row = Row(ns, "TallyMinimapButton")
+	eq(row.check:GetChecked(), false, "the list shows its own: Tally left out")
+	row.check:Click()
+	ok(In(TallyMinimapButton), "the window changes its own")
+	eq(MinimapBundleDB.excluded.TallyMinimapButton, true, "not the shared ones")
+	M.PickMenu(profile, "All characters")
+	eq(row.check:GetChecked(), false, "back to the shared ones: the list follows at once")
+	Slash("profile character")
+	eq(profile.text, "This character", "follows the slash command")
+	local hover = ns.Options.Buttons().profileHover
+	hover:GetScript("OnEnter")(hover)
+	ok(string.find(Tooltip(), ME, 1, true) ~= nil, "the tooltip names the character")
+	ok(string.find(Tooltip(), "start as a copy", 1, true) ~= nil, "and says how it starts")
+	hover:GetScript("OnLeave")(hover)
+	-- An older client: a button that switches between the two.
+	ns = BootQuiet({ reload = true, legacy = true })
+	controls = Window(ns)
+	eq(controls.profile:GetText(), "All characters", "older client: says All characters")
+	controls.profile:Click()
+	eq(ns.OwnSettings(), true, "a click gives it its own")
+	eq(controls.profile:GetText(), "This character", "and says so")
+	controls.profile:Click()
+	eq(ns.OwnSettings(), false, "another click: shared")
+end)
+
 Scenario("soak: random steps; every button where the settings say, the game's own untouched", function()
 	local rnd = Rng(SOAK_SEED)
 	local ns = BootQuiet()
@@ -1624,14 +1909,14 @@ Scenario("soak: random steps; every button where the settings say, the game's ow
 			local entries = ns.Collector.Entries()
 			if #entries == 0 then return "skip" end
 			local e = entries[rnd(#entries)]
-			ns.SetExcluded(e.key, not ns.db.excluded[e.key])
+			ns.SetExcluded(e.key, not ns.profile.excluded[e.key])
 			return "leave/take"
 		end,
 		function()
 			local entries = ns.Collector.Entries()
 			if #entries == 0 then return "skip" end
 			local e = entries[rnd(#entries)]
-			ns.SetFavorite(e.key, not ns.db.favorites[e.key])
+			ns.SetFavorite(e.key, not ns.profile.favorites[e.key])
 			return "favorite"
 		end,
 		function() ns.SetSort(ns.SORT_MODES[rnd(3)]); return "sort" end,
@@ -1691,7 +1976,7 @@ Scenario("soak: random steps; every button where the settings say, the game's ow
 		for i, e in ipairs(entries) do
 			ok(not keys[e.key], step .. ": " .. e.key .. " listed once")
 			keys[e.key] = true
-			local wanted = ns.settings.enabled and not ns.db.excluded[e.key]
+			local wanted = ns.settings.enabled and not ns.profile.excluded[e.key]
 			eq(e.collected, wanted, step .. ": " .. e.key .. " gathered as the settings say")
 			if wanted then
 				eq(e.frame:GetParent(), Popup(), step .. ": " .. e.key .. " in the panel")
@@ -1709,8 +1994,8 @@ Scenario("soak: random steps; every button where the settings say, the game's ow
 				end
 			end
 			-- Favorites first.
-			if i > 1 and ns.db.favorites[e.key] then
-				ok(ns.db.favorites[entries[i - 1].key] == true, step .. ": favorites together at the front")
+			if i > 1 and ns.profile.favorites[e.key] then
+				ok(ns.profile.favorites[entries[i - 1].key] == true, step .. ": favorites together at the front")
 			end
 		end
 		for _, b in ipairs(M.gameButtons) do
@@ -1733,7 +2018,7 @@ Scenario("soak: random steps; every button where the settings say, the game's ow
 		if ns.settings.sort ~= "custom" then
 			for i = 2, #entries do
 				local a, b = entries[i - 1], entries[i]
-				if (ns.db.favorites[a.key] == true) == (ns.db.favorites[b.key] == true) then
+				if (ns.profile.favorites[a.key] == true) == (ns.profile.favorites[b.key] == true) then
 					local la, lb = string.lower(a.label), string.lower(b.label)
 					if ns.settings.sort == "name" then
 						ok(la < lb or (la == lb and a.key < b.key), step .. ": A to Z")
@@ -1746,7 +2031,15 @@ Scenario("soak: random steps; every button where the settings say, the game's ow
 	end
 	for i = 1, SOAK_STEPS do
 		local what = steps[rnd(#steps)]()
+		-- Every so often, settings for all characters or this character's own
+		-- (other buttons left out, other favorites, order and place), outside
+		-- the random walk so that it visits the same states as before.
 		Count(what)
+		if i % 97 == 0 then
+			ns.SetOwnSettings(not ns.OwnSettings())
+			Count("profile")
+			what = what .. " + profile"
+		end
 		history[#history + 1] = what
 		if #history > 6 then table.remove(history, 1) end
 		Wait(0.3)
