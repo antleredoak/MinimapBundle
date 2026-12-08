@@ -145,6 +145,56 @@ local function Away(seconds)
 	Wait(seconds or 1)
 end
 
+-- Two frames share some of the screen (where the game shows them).
+local function Overlap(a, b)
+	local al, ab, aw, ah = M.Rect(a)
+	local bl, bb, bw, bh = M.Rect(b)
+	return al < bl + bw - 0.01 and al + aw > bl + 0.01 and ab < bb + bh - 0.01 and ab + ah > bb + 0.01
+end
+
+-- The panel right beside the button: 2 px from it on one side, alongside it on
+-- the other, so the mouse goes straight from one to the other.
+local function Beside(panel, button)
+	local pl, pb, pw, ph = M.Rect(panel)
+	local bl, bb, bw, bh = M.Rect(button)
+	local across = math.min(math.abs(pl - (bl + bw)), math.abs(bl - (pl + pw)))
+	local up = math.min(math.abs(pb - (bb + bh)), math.abs(bb - (pb + ph)))
+	local alongUp = pb < bb + bh and pb + ph > bb
+	local alongAcross = pl < bl + bw and pl + pw > bl
+	return (across <= 2.01 and alongUp) or (up <= 2.01 and alongAcross)
+end
+
+-- Where its anchors put a frame fits on the screen (the game had nothing to push back).
+local function OnScreen(frame)
+	local l, b, w, h = M.UnclampedRect(frame)
+	return l >= -0.5 and b >= -0.5 and l + w <= M.screenW + 0.5 and b + h <= M.screenH + 0.5
+end
+
+-- The mouse at the middle of the bundle button reaches the bundle button (and
+-- not the panel, or anything else, on top of it).
+local function Reachable()
+	local x, y = Bundle():GetCenter()
+	return M.MouseTarget(x, y) == Bundle()
+end
+
+-- The panel, or a button in it, is what the mouse reaches at the middle of the
+-- bundle button. (A button an addon has left on the minimap may sit on the
+-- bundle button: that is the player's own arrangement, not the panel's doing.)
+local function PanelInTheWay()
+	local x, y = Bundle():GetCenter()
+	local f = M.MouseTarget(x, y)
+	while f do
+		if f == Popup() then return true end
+		f = f:GetParent()
+	end
+	return false
+end
+
+local function Anchors(frame)
+	local point, _, relPoint = frame:GetPoint(1)
+	return point .. ">" .. relPoint
+end
+
 -- ---------------------------------------------------------------------------
 -- Start-up: what is gathered and what is left alone
 -- ---------------------------------------------------------------------------
@@ -379,22 +429,242 @@ Scenario("the panel stays open while the mouse is on a menu a gathered button op
 	ok(not Popup():IsShown(), "a forbidden frame under the mouse is not a menu")
 end)
 
-Scenario("the panel opens away from the minimap wherever the bundle button is", function()
+Scenario("the panel opens away from the minimap where there is room, and otherwise on another side, never off the screen", function()
 	local ns = BootQuiet()
 	local cases = {
-		{ 0, "TOPLEFT>TOPRIGHT", "right of the minimap: opens to the right" },
-		{ 180, "TOPRIGHT>TOPLEFT", "left of it: opens to the left" },
-		{ 270, "TOPRIGHT>BOTTOMRIGHT", "below it: opens downwards" },
-		{ 90, "BOTTOMRIGHT>TOPRIGHT", "above it: opens upwards" },
+		-- In the open, upper left of the middle: room everywhere, so always away from the minimap.
+		{ 800, 700, 0, "TOPLEFT>TOPRIGHT", "in the open, right of the minimap: opens to the right" },
+		{ 800, 700, 180, "TOPRIGHT>TOPLEFT", "left of it: to the left" },
+		{ 800, 700, 270, "TOPLEFT>BOTTOMLEFT", "below it: downwards" },
+		{ 800, 700, 90, "BOTTOMLEFT>TOPLEFT", "above it: upwards" },
+		-- In the top right corner (where the game puts it): no room above it, or to its right.
+		{ 1800, 960, 0, "TOPRIGHT>BOTTOMRIGHT", "top right corner, the button on its right: no room there, so downwards, growing left" },
+		{ 1800, 960, 90, "TOPRIGHT>TOPLEFT", "the button on top: no room above, so to the left, hanging down" },
+		{ 1800, 960, 180, "TOPRIGHT>TOPLEFT", "on its left: room there" },
+		{ 1800, 960, 270, "TOPRIGHT>BOTTOMRIGHT", "below it: room there" },
+		{ 1800, 960, 225, "TOPRIGHT>TOPLEFT", "the first place: to the left" },
+		-- In the bottom left corner: no room below it, or to its left.
+		{ 120, 120, 270, "BOTTOMLEFT>BOTTOMRIGHT", "bottom left corner, the button below: to the right, standing up" },
+		{ 120, 120, 180, "BOTTOMLEFT>TOPLEFT", "the button on its left: upwards, growing right" },
+		{ 120, 120, 90, "BOTTOMLEFT>TOPLEFT", "above it: room there" },
 	}
 	for _, case in ipairs(cases) do
-		ns.db.minimap.angle = case[1]
+		Minimap.cx, Minimap.cy = case[1], case[2]
+		ns.db.minimap.angle = case[3]
 		ns.MinimapButton.Place(Bundle())
 		Hover()
-		local point, _, relPoint = Popup():GetPoint(1)
-		eq(point .. ">" .. relPoint, case[2], case[3])
+		eq(Anchors(Popup()), case[4], case[5])
+		ok(OnScreen(Popup()), case[5] .. ": on the screen")
+		ok(not Overlap(Popup(), Bundle()), case[5] .. ": clear of the button")
 		Away(1)
 	end
+end)
+
+Scenario("the bundle button can always be clicked and dragged: wherever it and the minimap are, the open panel never covers it", function()
+	local ns = BootQuiet()
+	local spots = {
+		{ 1800, 960, "top right" }, { 120, 960, "top left" }, { 120, 120, "bottom left" },
+		{ 1800, 120, "bottom right" }, { 960, 540, "middle" }, { 960, 960, "top middle" },
+	}
+	for _, spot in ipairs(spots) do
+		Minimap.cx, Minimap.cy = spot[1], spot[2]
+		for _, columns in ipairs({ 1, 4 }) do
+			ns.SetColumns(columns)
+			for place = 0, 345, 15 do
+				ns.SetPlace(place)
+				Hover()
+				local where = spot[3] .. ", " .. columns .. " per row, place " .. place
+				ok(Open(), where .. ": open")
+				ok(Reachable(), where .. ": the mouse reaches the bundle button")
+				ok(not Overlap(Popup(), Bundle()), where .. ": the panel does not cover it")
+				ok(Beside(Popup(), Bundle()), where .. ": the panel is right beside it")
+				ok(OnScreen(Popup()), where .. ": the panel fits on the screen where it is put")
+				Away(1)
+			end
+		end
+	end
+end)
+
+Scenario("reported: the bundle button on top of a minimap in the top right corner could not be clicked or dragged once the panel opened", function()
+	local ns = BootQuiet()
+	Slash("place top")
+	near(MinimapBundleDB.minimap.angle, 90, 1e-9, "on top of the minimap")
+	Hover()
+	ok(Open(), "pointing opens the panel")
+	ok(not Overlap(Popup(), Bundle()), "the panel is not over the button")
+	ok(Reachable(), "the mouse still reaches the button")
+	-- The drag goes to whatever the mouse reaches there.
+	local x, y = Bundle():GetCenter()
+	local target = M.MouseTarget(x, y)
+	M.BeginDrag(target)
+	ok(not Popup():IsShown(), "the drag closes the panel")
+	M.cursorX, M.cursorY = Minimap.cx - 100, Minimap.cy
+	Wait(0.1)
+	near(MinimapBundleDB.minimap.angle, 180, 0.01, "dragged round to the left")
+	M.EndDrag(target)
+	-- Clicks reach it too: keep it open, let it close, options.
+	Slash("place top")
+	Hover()
+	Bundle():Click("LeftButton")
+	ok(ns.Popup.IsPinned(), "kept open")
+	ok(Reachable(), "kept open, the button can still be clicked")
+	Bundle():Click("RightButton")
+	ok(ns.Options.IsShown(), "right-click: the settings")
+	ns.Options.Toggle()
+	-- Only a click opens it: the same.
+	Away(1)
+	Bundle():Click("LeftButton")
+	Wait(0.5)
+	Slash("hover off")
+	Bundle():Click("LeftButton")
+	Wait(0.2)
+	ok(Open() and ns.Popup.IsPinned(), "a click opened it")
+	ok(Reachable(), "and the next click can reach the button")
+	-- On the right of the minimap, against the screen's right edge: the same.
+	Away(1)
+	Bundle():Click("LeftButton")
+	Wait(0.5)
+	Slash("hover on")
+	Slash("place right")
+	Hover()
+	ok(Reachable() and not Overlap(Popup(), Bundle()), "the button on the right: still reachable")
+end)
+
+Scenario("a panel that grows while open (an addon shows its button again) moves to where it fits, clear of the bundle button", function()
+	local ns = BootQuiet()
+	Minimap.cx, Minimap.cy = 960, 900
+	Slash("columns 1")
+	Slash("place top")
+	LibDBIcon10_DBM:Hide()
+	LibDBIcon10_TradeSkillMaster:Hide()
+	TallyMinimapButton:Hide()
+	Hover()
+	eq(Anchors(Popup()), "BOTTOMLEFT>TOPLEFT", "one button: room above, so upwards")
+	LibDBIcon10_DBM:Show()
+	LibDBIcon10_TradeSkillMaster:Show()
+	TallyMinimapButton:Show()
+	Wait(0.3)
+	near(Popup():GetHeight(), 9 * 2 + 4 * 36, 0.01, "four rows now")
+	eq(Anchors(Popup()), "TOPLEFT>TOPRIGHT", "no room above any more: to the side, towards the middle")
+	ok(not Overlap(Popup(), Bundle()), "clear of the button")
+	ok(Reachable(), "the button can be clicked")
+	ok(OnScreen(Popup()), "on the screen")
+	TallyMinimapButton:Hide()
+	LibDBIcon10_DBM:Hide()
+	LibDBIcon10_TradeSkillMaster:Hide()
+	Wait(0.3)
+	eq(Anchors(Popup()), "BOTTOMLEFT>TOPLEFT", "small again: back above")
+end)
+
+Scenario("a panel kept open while the minimap is moved (Edit Mode) finds its place again, clear of the bundle button", function()
+	local ns = BootQuiet()
+	Minimap.cx, Minimap.cy = 800, 700
+	Slash("place top")
+	Hover()
+	Bundle():Click("LeftButton")
+	eq(Anchors(Popup()), "BOTTOMLEFT>TOPLEFT", "in the open: upwards")
+	Away(1)
+	ok(Open(), "kept open")
+	-- The player drags the minimap into the top right corner.
+	Minimap.cx, Minimap.cy = 1800, 960
+	Wait(0.3)
+	eq(Anchors(Popup()), "TOPRIGHT>TOPLEFT", "in the corner: to the left, hanging down")
+	ok(not Overlap(Popup(), Bundle()), "clear of the button")
+	ok(Reachable(), "so the click that lets it close reaches the button")
+	Bundle():Click("LeftButton")
+	Away(1)
+	ok(not Popup():IsShown(), "closed")
+	-- The interface scale changed with the panel open: it looks again too.
+	Hover()
+	Bundle():Click("LeftButton")
+	local scale = M.uiScale
+	M.uiScale = 0.8
+	Wait(0.3)
+	ok(ns.Popup.IsOpen(), "still open")
+	M.uiScale = scale
+	Wait(0.3)
+	ok(not Overlap(Popup(), Bundle()), "clear of the button")
+end)
+
+Scenario("a screen too small for the panel on any side: the game pushes it onto the screen, still clear of the bundle button", function()
+	local ns = BootQuiet({ before = function()
+		for i = 1, 14 do M.HandButton("Many" .. string.char(64 + i) .. "MinimapButton", { angle = i * 24 }) end
+	end })
+	M.screenW, M.screenH = 800, 600
+	Minimap.cx, Minimap.cy = 400, 300
+	Slash("columns 1")
+	Slash("place top")
+	Hover()
+	near(Popup():GetHeight(), 9 * 2 + 14 * 36, 0.01, "a tall panel")
+	ok(not OnScreen(Popup()), "it fits nowhere as placed")
+	eq(Anchors(Popup()), "TOPLEFT>TOPRIGHT", "beside the button, towards the middle")
+	ok(not Overlap(Popup(), Bundle()), "pushed onto the screen, but not onto the button")
+	ok(Reachable(), "the button can be clicked")
+	ok(Beside(Popup(), Bundle()), "and the panel is right beside it")
+	M.screenW, M.screenH = 1920, 1080
+end)
+
+Scenario("/bundle place: a number clockwise from the top, or a word; refusals say what to type", function()
+	local ns = BootQuiet()
+	Slash("place")
+	ok(Said("The bundle button is at the bottom left of the minimap (225)."), "a bare /bundle place says where it is")
+	ok(Said("/bundle place 45"), "with an example")
+	local function At(dx, dy, what)
+		local x, y = Bundle():GetCenter()
+		near(x, Minimap.cx + dx, 0.01, what .. " across")
+		near(y, Minimap.cy + dy, 0.01, what .. " up")
+	end
+	Slash("place 0")
+	near(MinimapBundleDB.minimap.angle, 90, 1e-9, "0, the top, is the shared button's 90")
+	At(0, 75, "0: the top")
+	ok(Said("The bundle button is at the top of the minimap (0)."), "says so")
+	Slash("place 90")
+	At(75, 0, "90: the right")
+	Slash("place 180")
+	At(0, -75, "180: the bottom")
+	Slash("place 270")
+	At(-75, 0, "270: the left")
+	Slash("place 360")
+	At(0, 75, "360: the top again")
+	Slash("place 45")
+	near(ns.GetPlace(), 45, 1e-9, "45")
+	ok(Said("at the top right of the minimap (45)"), "named")
+	for _, case in ipairs({ { "top right", 45 }, { "bottom-left", 225 }, { "topleft", 315 }, { "RIGHT", 90 }, { "Bottom Right", 135 }, { "bottom", 180 } }) do
+		Slash("place " .. case[1])
+		near(ns.GetPlace(), case[2], 1e-9, "the word " .. case[1])
+	end
+	-- A dragged place is seldom a whole number: said rounded, 359.7 as the top.
+	ns.SetPlace(44.6)
+	Slash("place")
+	ok(string.find(LastChat(), "at the top right of the minimap (45).", 1, true) ~= nil, "44.6 said as 45")
+	ns.SetPlace(359.7)
+	Slash("place")
+	ok(string.find(LastChat(), "at the top of the minimap (0).", 1, true) ~= nil, "359.7 said as 0, the top")
+	Slash("position 10")
+	near(ns.GetPlace(), 10, 1e-9, "also /bundle position")
+	Slash("angle 20")
+	near(ns.GetPlace(), 20, 1e-9, "and /bundle angle")
+	for _, bad in ipairs({ "nan", "inf", "1e309", "-5", "400", "north", "12 o'clock" }) do
+		local before = #M.chat
+		Slash("place " .. bad)
+		near(ns.GetPlace(), 20, 1e-9, "\"" .. bad .. "\" refused")
+		ok(#M.chat > before and string.find(LastChat(), "Give a number from 0 to 359", 1, true) ~= nil, "\"" .. bad .. "\": says what to type")
+	end
+	ok(ns.Finite(MinimapBundleDB.minimap.angle), "the saved angle stays a plain number")
+	Slash("status")
+	ok(Said("order A to Z. The bundle button is at the top of the minimap (20)."), "/bundle status says where it is")
+	Slash("help")
+	ok(Said("/bundle place <0 to 359>"), "/bundle help lists it")
+	ok(ns.SetPlace(0 / 0) == false and ns.SetPlace(math.huge) == false and ns.SetPlace("10") == false, "the setter refuses NaN, infinity and text")
+	near(ns.GetPlace(), 20, 1e-9, "unchanged")
+	ok(ns.SetPlace(M.Secret(30)) == false, "and a secret value")
+	Slash("off")
+	Slash("place 100")
+	near(ns.GetPlace(), 100, 1e-9, "kept while gathering is off")
+	Slash("on")
+	At(math.cos(math.rad(-10)) * 75, math.sin(math.rad(-10)) * 75, "there when it comes back")
+	Slash("reset")
+	near(ns.GetPlace(), 225, 1e-9, "reset: back to the bottom left")
 end)
 
 Scenario("an addon that moves or re-parents its button while it is gathered: put straight back in its cell", function()
@@ -975,7 +1245,7 @@ Scenario("the window's settings work both ways, and follow the slash command", f
 	eq(ns.settings.columns, 5, "the slider's stepper: five")
 	eq(controls.columns.RightText.text, "5", "shows 5")
 	Slash("columns 2")
-	eq(math.floor(controls.columns:GetValue() + 0.5), 2, "follows /bundle columns")
+	eq(math.floor(controls.columns.Slider:GetValue() + 0.5), 2, "follows /bundle columns")
 	eq(controls.columns.RightText.text, "2", "shows 2")
 	M.PickMenu(controls.sort, "Z to A")
 	eq(ns.settings.sort, "reverse", "the dropdown")
@@ -983,6 +1253,66 @@ Scenario("the window's settings work both ways, and follow the slash command", f
 	eq(controls.sort.text, "My own", "follows /bundle sort, in a short word that fits")
 	for _, mode in ipairs(ns.SORT_MODES) do
 		ok(#ns.SORT_SHORT[mode] <= 7, "short label: " .. ns.SORT_SHORT[mode])
+	end
+end)
+
+Scenario("the window's Place on the minimap: moves the button; follows /bundle place, a drag of the button, and reset", function()
+	local ns = BootQuiet()
+	local controls = Window(ns)
+	local place = controls.place
+	ok(place ~= nil, "there is a place slider")
+	eq(math.floor(place.Slider:GetValue() + 0.5), 225, "it shows where the button is")
+	eq(place.RightText.text, "Bottom left", "and names it")
+	eq(ns.Options.Texts().place.text, "Place on the minimap", "its row")
+	place:Step(true)
+	near(ns.GetPlace(), 226, 1e-9, "a step: one degree clockwise")
+	near(MinimapBundleDB.minimap.angle, 224, 1e-9, "saved the shared button's way round")
+	place:SetValue(0) -- the player drags it to the left end
+	near(ns.GetPlace(), 0, 1e-9, "dragged to 0")
+	eq(place.RightText.text, "Top", "named Top")
+	local x, y = Bundle():GetCenter()
+	near(x, Minimap.cx, 0.01, "the button at the top, across")
+	near(y, Minimap.cy + 75, 0.01, "and up")
+	place:SetValue(359)
+	near(ns.GetPlace(), 359, 1e-9, "the right end: 359")
+	eq(place.RightText.text, "Top", "still named Top")
+	Slash("place 135")
+	eq(math.floor(place.Slider:GetValue() + 0.5), 135, "follows /bundle place")
+	eq(place.RightText.text, "Bottom right", "named Bottom right")
+	-- The button dragged round the minimap with the window open: the slider follows.
+	M.BeginDrag(Bundle())
+	M.cursorX, M.cursorY = Minimap.cx - 100, Minimap.cy
+	Wait(0.3)
+	eq(math.floor(place.Slider:GetValue() + 0.5), 270, "follows the drag as it goes")
+	eq(place.RightText.text, "Left", "named Left")
+	M.cursorX, M.cursorY = Minimap.cx - 100, Minimap.cy + 37
+	Wait(0.1)
+	M.EndDrag(Bundle())
+	local dragged = math.deg(math.atan2(37, -100)) % 360
+	Wait(0.5)
+	eq(math.floor(place.Slider:GetValue() + 0.5), math.floor((90 - dragged) % 360 + 0.5), "follows to where it was let go")
+	near(MinimapBundleDB.minimap.angle, dragged, 1e-9, "the drag's own place is kept: the slider following it does not round it")
+	Slash("reset")
+	eq(math.floor(place.Slider:GetValue() + 0.5), 225, "reset: back")
+	-- Greyed, like the panel's settings, while gathering is off.
+	Slash("off")
+	eq(ns.Options.Texts().place.textColor[1], 0.5, "grey while off")
+	Slash("on")
+	eq(ns.Options.Texts().place.textColor[2], 0.82, "gold again")
+	-- Every way round has a name, and the names are short enough to fit beside the slider.
+	for value = 0, 359 do
+		local name = place.formatters[MinimalSliderWithSteppersMixin.Label.Right](value)
+		ok(#name <= 12, value .. ": a short name (" .. name .. ")")
+	end
+	-- The rows do not overlap one another.
+	local rows = {}
+	for _, row in ipairs(ns.Options.AllRows()) do
+		if row:IsShown() then rows[#rows + 1] = row end
+	end
+	for i = 1, #rows do
+		for j = i + 1, #rows do
+			ok(not Overlap(rows[i], rows[j]), "rows " .. tostring(rows[i].title) .. " and " .. tostring(rows[j].title) .. " apart")
+		end
 	end
 end)
 
@@ -1096,6 +1426,13 @@ Scenario("an older client: the older templates, and the window still does everyt
 	controls.sort:Click()
 	eq(ns.settings.sort, "reverse", "the button steps through the orders")
 	eq(controls.sort.label, "Z to A", "and names it")
+	eq(controls.place.valueText.text, "Bottom left", "the older place slider names the place")
+	controls.place:SetValue(90)
+	near(ns.GetPlace(), 90, 1e-9, "the older place slider")
+	eq(controls.place.valueText.text, "Right", "shows Right")
+	Slash("place 300")
+	eq(controls.place:GetValue(), 300, "follows /bundle place")
+	eq(controls.place.valueText.text, "Top left", "shows Top left")
 	Slash("favorite tally")
 	local row = Row(ns, "TallyMinimapButton")
 	eq(row.star.icon.color and row.star.icon.color[1], 1, "a gold dot stands in for the star")
@@ -1331,6 +1668,18 @@ Scenario("soak: random steps; every button where the settings say, the game's ow
 			return "drag"
 		end,
 		function() ns.SetHover(not ns.settings.hover); return "hover setting" end,
+		function() -- the bundle button somewhere else round the minimap
+			if rnd(2) == 1 then
+				ns.SetPlace(rnd(360) - 1)
+			else
+				Slash("place " .. ns.PLACE_WORDS[rnd(8)])
+			end
+			return "place"
+		end,
+		function() -- the minimap somewhere else on the screen (Edit Mode)
+			Minimap.cx, Minimap.cy = 100 + rnd(1720), 100 + rnd(880)
+			return "minimap moved"
+		end,
 		function() -- the options window, opened or closed
 			ns.Options.Toggle()
 			return "window"
@@ -1373,6 +1722,13 @@ Scenario("soak: random steps; every button where the settings say, the game's ow
 		if not ns.settings.enabled then
 			ok(not Open(), step .. ": no panel while off")
 		end
+		-- Wherever things are, the open panel never covers the bundle button.
+		if Open() then
+			ok(not Overlap(Popup(), Bundle()), step .. ": the panel clear of the bundle button")
+			ok(not PanelInTheWay(), step .. ": nothing of the panel takes the bundle button's clicks")
+			ok(OnScreen(Popup()), step .. ": the panel on the screen where it is put")
+			ok(Beside(Popup(), Bundle()), step .. ": the panel right beside the bundle button")
+		end
 		-- The sorted part of the order.
 		if ns.settings.sort ~= "custom" then
 			for i = 2, #entries do
@@ -1401,7 +1757,7 @@ Scenario("soak: random steps; every button where the settings say, the game's ow
 			return
 		end
 	end
-	for _, what in ipairs({ "new button", "hide/show", "reanchor", "on/off", "leave/take", "favorite", "sort", "columns", "move", "point", "away", "click", "drag", "window" }) do
+	for _, what in ipairs({ "new button", "hide/show", "reanchor", "on/off", "leave/take", "favorite", "sort", "columns", "move", "point", "away", "click", "drag", "window", "place", "minimap moved" }) do
 		ok((seen[what] or 0) >= math.min(5, SOAK_STEPS / 100), "the soak tried " .. what .. " (" .. tostring(seen[what]) .. ")")
 	end
 end)

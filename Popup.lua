@@ -2,9 +2,10 @@
 -- MinimapBundle
 -- Popup: the panel the gathered buttons sit in.
 --
--- It opens beside the bundle button, on the side away from the minimap, when the
--- mouse is over that button, and closes shortly after the mouse has left both
--- the button and the panel. Clicking the bundle button pins it open (the border
+-- It opens beside the bundle button, on the side away from the minimap (or,
+-- where the screen's edge leaves no room for it there, on another side, never
+-- over the button), when the mouse is over that button, and closes shortly after
+-- the mouse has left both the button and the panel. Clicking the bundle button pins it open (the border
 -- turns gold) until it is clicked again.
 --
 -- Favorites come first and carry a small star. Dragging a button inside the
@@ -44,6 +45,7 @@ local lastOver = 0
 local sinceLayout = 0
 local layoutSignature
 local anchorPoint = "TOPRIGHT"
+local placedFor -- where the bundle button and the screen were when the panel was put in its place
 
 local function HasTemplate(name)
 	if not (C_XMLUtil and C_XMLUtil.GetTemplateInfo) then
@@ -111,6 +113,7 @@ local function UpdateMarks()
 	end
 end
 
+-- Returns true when the panel was laid out again (its size may have changed).
 local function Layout(force)
 	local entries = ns.Collector.Entries()
 	local favorites = ns.db.favorites
@@ -125,7 +128,7 @@ local function Layout(force)
 	local columns = math.max(1, math.min(#shown, ns.settings.columns))
 	local signature = columns .. "|" .. table.concat(parts, "|")
 	if signature == layoutSignature and not force then
-		return
+		return false
 	end
 	layoutSignature = signature
 	shownEntries = shown
@@ -135,7 +138,7 @@ local function Layout(force)
 		frame:SetSize(190, 40)
 		emptyText:Show()
 		UpdateMarks()
-		return
+		return true
 	end
 	emptyText:Hide()
 	local rows = math.ceil(#shown / columns)
@@ -150,48 +153,124 @@ local function Layout(force)
 		ns.Collector.Place(entry)
 	end
 	UpdateMarks()
+	return true
 end
 
--- Puts the panel beside the bundle button, away from the minimap, growing
--- towards the middle of the screen.
+-- Where the panel goes: the side of the bundle button it opens on ("LEFT",
+-- "RIGHT", "UP" or "DOWN"), and the edge the two share ("TOP" or "BOTTOM" when
+-- it opens sideways, "LEFT" or "RIGHT" when up or down). Gives the panel's
+-- point, the button's point it hangs from, and the gap between them.
+local function Anchor(side, edge)
+	if side == "LEFT" then
+		return edge .. "RIGHT", edge .. "LEFT", -GAP, 0
+	elseif side == "RIGHT" then
+		return edge .. "LEFT", edge .. "RIGHT", GAP, 0
+	elseif side == "DOWN" then
+		return "TOP" .. edge, "BOTTOM" .. edge, 0, -GAP
+	end
+	return "BOTTOM" .. edge, "TOP" .. edge, 0, GAP
+end
+
+local OPPOSITE = { LEFT = "RIGHT", RIGHT = "LEFT", UP = "DOWN", DOWN = "UP" }
+local SLACK = 0.5 -- a panel this little over the screen's edge still counts as on it
+
+-- How far across (0 left, 1 right) and up (0 bottom, 1 top) a point is on a frame.
+local function Across(point)
+	return string.find(point, "LEFT", 1, true) and 0 or string.find(point, "RIGHT", 1, true) and 1 or 0.5
+end
+local function Up(point)
+	return string.find(point, "TOP", 1, true) and 1 or string.find(point, "BOTTOM", 1, true) and 0 or 0.5
+end
+
+-- Where the bundle button is, how big it is drawn and how big the screen is:
+-- when any of it changes (the minimap moved in Edit Mode, the button moved, the
+-- interface scale changed), the open panel looks for its place again.
+local function Situation()
+	local button = ns.button
+	local x, y = button:GetCenter()
+	return string.format("%s %s %s %s %s %s", tostring(x), tostring(y), tostring(button:GetEffectiveScale()),
+		tostring(UIParent:GetEffectiveScale()), tostring(UIParent:GetWidth()), tostring(UIParent:GetHeight()))
+end
+
+-- Puts the panel beside the bundle button: away from the minimap when there is
+-- room for it there, and otherwise on another side, towards the middle of the
+-- screen. The game keeps a panel that would go off the screen on it by pushing
+-- it back, and a panel pushed back onto the bundle button would sit over it and
+-- take its clicks: the button could not be clicked or dragged any more. So the
+-- panel never goes where it does not fit.
 local function Position()
 	local button = ns.button
 	local buttonX, buttonY = button:GetCenter()
 	local mapX, mapY = Minimap:GetCenter()
+	local left, bottom = button:GetLeft(), button:GetBottom()
 	local buttonScale, parentScale = button:GetEffectiveScale(), UIParent:GetEffectiveScale()
+	placedFor = Situation()
 	frame:ClearAllPoints()
-	if not buttonX or not mapX or not buttonScale or not parentScale or parentScale == 0 then
+	if not buttonX or not mapX or not left or not bottom or not buttonScale or buttonScale == 0
+		or not parentScale or parentScale == 0 then
 		anchorPoint = "TOPRIGHT"
 		frame:SetPoint("TOPRIGHT", button, "BOTTOMLEFT", 0, 0)
 		return
 	end
 	-- Buttons keep the size they have on the minimap.
-	frame:SetScale(buttonScale / parentScale)
 	local ratio = buttonScale / parentScale
-	local onUpperHalf = buttonY * ratio > UIParent:GetHeight() / 2
-	local onRightHalf = buttonX * ratio > UIParent:GetWidth() / 2
+	frame:SetScale(ratio)
+
+	-- In the screen's units: the bundle button, the panel's size, the screen.
+	local boxLeft, boxBottom = left * ratio, bottom * ratio
+	local boxWidth, boxHeight = button:GetWidth() * ratio, button:GetHeight() * ratio
+	local width, height = frame:GetWidth() * ratio, frame:GetHeight() * ratio
+	local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
+
+	local onUpperHalf = buttonY * ratio > screenHeight / 2
+	local onRightHalf = buttonX * ratio > screenWidth / 2
+	local sideEdge = onUpperHalf and "TOP" or "BOTTOM" -- opening sideways, the panel grows towards the middle
+	local upEdge = onRightHalf and "RIGHT" or "LEFT" -- and opening up or down, too
+	local towardsMiddleY = onUpperHalf and "DOWN" or "UP"
+	local towardsMiddleX = onRightHalf and "LEFT" or "RIGHT"
+
+	-- First choice: away from the minimap. The button is on its left or right,
+	-- or on a diagonal (the first place it is given): sideways. Above or below it:
+	-- up or down. Then the other way round, towards the middle of the screen; then
+	-- away from the middle; last, back over the minimap.
 	local dx, dy = buttonX - mapX, buttonY - mapY
-	local point, relativePoint, x, y
+	local sides
 	if math.abs(dx) + 1 >= math.abs(dy) then
-		-- The button is on the left or right of the minimap, or on a diagonal
-		-- (the first place it is given): open sideways.
-		local vertical = onUpperHalf and "TOP" or "BOTTOM"
-		if dx < 0 then
-			point, relativePoint, x, y = vertical .. "RIGHT", vertical .. "LEFT", -GAP, 0
-		else
-			point, relativePoint, x, y = vertical .. "LEFT", vertical .. "RIGHT", GAP, 0
-		end
+		local away = dx < 0 and "LEFT" or "RIGHT"
+		sides = { away, towardsMiddleY, OPPOSITE[towardsMiddleY], OPPOSITE[away] }
 	else
-		-- The button is above or below the minimap: open downwards or upwards.
-		local horizontal = onRightHalf and "RIGHT" or "LEFT"
-		if dy < 0 then
-			point, relativePoint, x, y = "TOP" .. horizontal, "BOTTOM" .. horizontal, 0, -GAP
-		else
-			point, relativePoint, x, y = "BOTTOM" .. horizontal, "TOP" .. horizontal, 0, GAP
+		local away = dy < 0 and "DOWN" or "UP"
+		sides = { away, towardsMiddleX, OPPOSITE[towardsMiddleX], OPPOSITE[away] }
+	end
+
+	local chosen, pushed
+	for _, side in ipairs(sides) do
+		local edge = (side == "LEFT" or side == "RIGHT") and sideEdge or upEdge
+		local point, relativePoint, x, y = Anchor(side, edge)
+		-- Where the panel's bottom left corner would be.
+		local panelLeft = boxLeft + boxWidth * Across(relativePoint) + x * ratio - width * Across(point)
+		local panelBottom = boxBottom + boxHeight * Up(relativePoint) + y * ratio - height * Up(point)
+		if panelLeft >= -SLACK and panelBottom >= -SLACK
+			and panelLeft + width <= screenWidth + SLACK and panelBottom + height <= screenHeight + SLACK then
+			chosen = { point, relativePoint, x, y }
+			break
+		end
+		if not pushed then
+			-- It does not fit. Where the game would push it: still clear of the button?
+			local pushedLeft = math.max(0, math.min(panelLeft, screenWidth - width))
+			local pushedBottom = math.max(0, math.min(panelBottom, screenHeight - height))
+			local covers = pushedLeft < boxLeft + boxWidth - SLACK and pushedLeft + width > boxLeft + SLACK
+				and pushedBottom < boxBottom + boxHeight - SLACK and pushedBottom + height > boxBottom + SLACK
+			if not covers then
+				pushed = { point, relativePoint, x, y }
+			end
 		end
 	end
-	anchorPoint = point
-	frame:SetPoint(point, button, relativePoint, x, y)
+	-- Nowhere it fits whole (a screen smaller than the panel): pushed back, but
+	-- clear of the button; failing even that, towards the middle of the screen.
+	chosen = chosen or pushed or { Anchor(sides[2], (sides[2] == "LEFT" or sides[2] == "RIGHT") and sideEdge or upEdge) }
+	anchorPoint = chosen[1]
+	frame:SetPoint(chosen[1], button, chosen[2], chosen[3], chosen[4])
 end
 
 -- Re-does the layout now (settings changed, a button was taken or returned).
@@ -446,11 +525,15 @@ local function OnUpdate(self, elapsed)
 		DragStep()
 	end
 
-	-- A button may have been shown or hidden by its addon while the panel is open.
+	-- A button may have been shown or hidden by its addon while the panel is open:
+	-- the panel then changes size. Or the minimap was moved. Either way the panel
+	-- may no longer fit where it is.
 	sinceLayout = sinceLayout + elapsed
 	if sinceLayout >= LAYOUT_SECONDS then
 		sinceLayout = 0
-		Layout(false)
+		if Layout(false) or Situation() ~= placedFor then
+			Position()
+		end
 	end
 
 	-- Close once the mouse has been away long enough.

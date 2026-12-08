@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 (2026-12-08)
+
+- Fixed: with the bundle button on the top of the minimap (or on its right) and the minimap in the top right corner of the screen, the panel opened over the bundle button, so it could no longer be clicked, right-clicked or dragged. The panel now opens away from the minimap only where there is room for it, and otherwise on another side, never over the button. It also finds its place again when it grows while open, or when the minimap is moved in Edit Mode.
+- New: **Place on the minimap** in the settings window, under "Bundle button": a slider that moves the bundle button round the minimap. It follows the button when you drag it.
+- New: `/bundle place <0 to 359>` (clockwise from the top: 0 top, 90 right, 180 bottom, 270 left), or a word: `top`, `top right`, `right`, `bottom left` and so on. `/bundle status` says where the button is.
+- Fixed: the "Buttons per row" slider raised an error each time the settings window refreshed.
+
 ## 1.0.0 (2026-12-07)
 
 First release.

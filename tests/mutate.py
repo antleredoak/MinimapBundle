@@ -14,7 +14,12 @@ Not listed, as equivalent in the stand-in:
   - hiding the window's spare rows (the list of buttons never shrinks within a session);
   - "not started" in the slash command (before login the saved data is not there either);
   - the throttles of the window's hover and status lines (every test waits longer than both);
-  - the fade's speed (the tests wait past it; only "open" and "closed" are checked).
+  - the fade's speed (the tests wait past it; only "open" and "closed" are checked);
+  - either half alone of the place slider's "not while refreshing, and not the place it already
+    shows" check (each half alone keeps the slider from saving what it was just set to);
+  - the older place slider naming the place as it moves (the refresh after every setter names it);
+  - the last resort of the panel's placement, towards the middle when even pushed back it would
+    cover the button (it would need a screen smaller than the panel and the button together).
 """
 import argparse, concurrent.futures, os, pathlib, shutil, subprocess, sys, tempfile
 
@@ -81,6 +86,19 @@ M = [
     ("Core.lua", "\t\t\tif not ns.Collector.RemoveByName(rest) then", "\t\t\tif false then"),
     ("Core.lua", "\t\tns.ResetSettings()\n", "\t\tns.db.minimap.angle = DEFAULT_ANGLE\n"),
     ("Core.lua", "\telseif command == \"status\" then\n\t\tPrintStatus()", "\telseif command == \"status\" then\n\t\tPrintHelp()"),
+    # Core: the bundle button's place
+    ("Core.lua", "\treturn (90 - ns.db.minimap.angle) % 360", "\treturn ns.db.minimap.angle % 360"),
+    ("Core.lua", "\tns.db.minimap.angle = (90 - place) % 360", "\tns.db.minimap.angle = place % 360"),
+    ("Core.lua", "\tplace = ns.Plain(place)\n", "\n"),
+    ("Core.lua", "\t\tns.MinimapButton.Place(ns.button)\n\tend\n\tns.Popup.Refresh()\n\tns.Options.Refresh()\n\treturn true", "\tend\n\tns.Popup.Refresh()\n\tns.Options.Refresh()\n\treturn true"),
+    ("Core.lua", "\treturn ns.PLACE_WORDS[math.floor(((place % 360) + 22.5) / 45) % 8 + 1]", "\treturn ns.PLACE_WORDS[math.floor((place % 360) / 45) % 8 + 1]"),
+    ("Core.lua", "\tPLACE_NAMES[string.gsub(word, \" \", \"\")] = (i - 1) * 45", "\tPLACE_NAMES[word] = (i - 1) * 45"),
+    ("Core.lua", "\t\tlocal word = string.gsub(string.lower(rest), \"[%s%-]\", \"\")", "\t\tlocal word = string.lower(rest)"),
+    ("Core.lua", "\t\tif not Finite(place) or place < 0 or place > 360 then", "\t\tif not place or place > 360 then"),
+    ("Core.lua", "\t\tif not Finite(place) or place < 0 or place > 360 then", "\t\tif not Finite(place) or place < 0 then"),
+    ("Core.lua", "\t\tif not Finite(place) or place < 0 or place > 360 then", "\t\tif not place or place < 0 or place > 360 then"),
+    ("Core.lua", "\tlocal place = math.floor(ns.GetPlace() + 0.5) % 360\n\treturn", "\tlocal place = math.floor(ns.GetPlace())\n\treturn"),
+    ("Core.lua", "\t\t.. \", \" .. ns.settings.columns .. \" per row, order \" .. ns.SORT_LABELS[ns.settings.sort] .. \". \" .. PlaceText() .. \".\")", "\t\t.. \", \" .. ns.settings.columns .. \" per row, order \" .. ns.SORT_LABELS[ns.settings.sort] .. \".\")"),
     ("Core.lua", "\t\tprint(\"  No errors logged.\")", "\t\tprint(\"  No errors.\")"),
     # Collector: finding
     ("Collector.lua", "or name == ns.BUTTON_NAME or BLIZZARD[name] then", "or name == ns.BUTTON_NAME then"),
@@ -143,9 +161,22 @@ M = [
     ("Popup.lua", "\t\tif entry.collected and entry.frame:IsShown() then\n\t\t\tshown[#shown + 1] = entry", "\t\tif entry.collected then\n\t\t\tshown[#shown + 1] = entry"),
     ("Popup.lua", "\tlocal columns = math.max(1, math.min(#shown, ns.settings.columns))", "\tlocal columns = math.max(1, ns.settings.columns)"),
     ("Popup.lua", "\t\tentry.y = -(PADDING + row * CELL + CELL / 2)", "\t\tentry.y = -(PADDING + row * CELL)"),
-    ("Popup.lua", "\t\t\tpoint, relativePoint, x, y = vertical .. \"RIGHT\", vertical .. \"LEFT\", -GAP, 0", "\t\t\tpoint, relativePoint, x, y = vertical .. \"LEFT\", vertical .. \"RIGHT\", GAP, 0"),
-    ("Popup.lua", "\t\t\tpoint, relativePoint, x, y = \"TOP\" .. horizontal, \"BOTTOM\" .. horizontal, 0, -GAP", "\t\t\tpoint, relativePoint, x, y = \"BOTTOM\" .. horizontal, \"TOP\" .. horizontal, 0, GAP"),
+    # Popup: where the panel goes
+    ("Popup.lua", "\t\treturn edge .. \"RIGHT\", edge .. \"LEFT\", -GAP, 0", "\t\treturn edge .. \"LEFT\", edge .. \"RIGHT\", GAP, 0"),
+    ("Popup.lua", "\t\treturn \"TOP\" .. edge, \"BOTTOM\" .. edge, 0, -GAP", "\t\treturn \"BOTTOM\" .. edge, \"TOP\" .. edge, 0, GAP"),
+    ("Popup.lua", "\treturn \"BOTTOM\" .. edge, \"TOP\" .. edge, 0, GAP", "\treturn \"TOP\" .. edge, \"TOP\" .. edge, 0, GAP"),
     ("Popup.lua", "\tif math.abs(dx) + 1 >= math.abs(dy) then", "\tif true then"),
+    ("Popup.lua", "\tlocal sideEdge = onUpperHalf and \"TOP\" or \"BOTTOM\"", "\tlocal sideEdge = \"TOP\""),
+    ("Popup.lua", "\tlocal upEdge = onRightHalf and \"RIGHT\" or \"LEFT\"", "\tlocal upEdge = \"RIGHT\""),
+    ("Popup.lua", "\t\tsides = { away, towardsMiddleY, OPPOSITE[towardsMiddleY], OPPOSITE[away] }", "\t\tsides = { away, OPPOSITE[away], towardsMiddleY, OPPOSITE[towardsMiddleY] }"),
+    ("Popup.lua", "\t\tsides = { away, towardsMiddleX, OPPOSITE[towardsMiddleX], OPPOSITE[away] }", "\t\tsides = { away, OPPOSITE[towardsMiddleX], towardsMiddleX, OPPOSITE[away] }"),
+    ("Popup.lua", "\t\tif panelLeft >= -SLACK and panelBottom >= -SLACK\n", "\t\tif true or panelLeft >= -SLACK and panelBottom >= -SLACK\n"),
+    ("Popup.lua", "and panelBottom + height <= screenHeight + SLACK then", "and true then"),
+    ("Popup.lua", "\t\tlocal panelBottom = boxBottom + boxHeight * Up(relativePoint) + y * ratio - height * Up(point)", "\t\tlocal panelBottom = boxBottom + boxHeight * Up(relativePoint) + y * ratio"),
+    ("Popup.lua", "\t\tlocal panelLeft = boxLeft + boxWidth * Across(relativePoint) + x * ratio - width * Across(point)", "\t\tlocal panelLeft = boxLeft + boxWidth * Across(relativePoint) + x * ratio"),
+    ("Popup.lua", "\t\t\tif not covers then\n", "\t\t\tif true then\n"),
+    ("Popup.lua", "\t\tif Layout(false) or Situation() ~= placedFor then", "\t\tif Layout(false) then"),
+    ("Popup.lua", "\t\tif Layout(false) or Situation() ~= placedFor then", "\t\tif Situation() ~= placedFor then"),
     ("Popup.lua", "\t\tif ns.settings.hover then\n\t\t\t-- Stays", "\t\tif true then\n\t\t\t-- Stays"),
     ("Popup.lua", "\t\tpinned = true\n\t\tUpdateBorder()", "\t\tUpdateBorder()"),
     ("Popup.lua", "\tif ns.settings.hover and ns.settings.enabled then\n\t\tPopup.Open()", "\tif ns.settings.enabled then\n\t\tPopup.Open()"),
@@ -164,7 +195,15 @@ M = [
     ("Options.lua", "\t\tif mouseButton == \"LeftButton\" and self.check and self.check:IsEnabled() then", "\t\tif false then"),
     ("Options.lua", "\t\t\tif not refreshing and ns.settings.columns ~= value then\n\t\t\t\tns.Safe(\"options\", ns.SetColumns, value)\n\t\t\tend\n\t\tend, slider)",
      "\t\tend, slider)"),
-    ("Options.lua", "\t\t\tif math.floor(self:GetValue() + 0.5) ~= ns.settings.columns then\n\t\t\t\tself:SetValue(ns.settings.columns)", "\t\t\tif false then\n\t\t\t\tself:SetValue(ns.settings.columns)"),
+    ("Options.lua", "\t\t\tif math.floor(self.Slider:GetValue() + 0.5) ~= ns.settings.columns then\n\t\t\t\tself:SetValue(ns.settings.columns)", "\t\t\tif false then\n\t\t\t\tself:SetValue(ns.settings.columns)"),
+    # Options: the place slider
+    ("Options.lua", "\t\t\tif math.floor(self.Slider:GetValue() + 0.5) ~= ShownPlace() then\n\t\t\t\tself:SetValue(ShownPlace())", "\t\t\tif false then\n\t\t\t\tself:SetValue(ShownPlace())"),
+    ("Options.lua", "\tif not refreshing and value ~= ShownPlace() then", "\tif value ~= -1 then"),
+    ("Options.lua", "\t\t\tRefreshStatus()\n\t\t\tFollowPlace()", "\t\t\tRefreshStatus()"),
+    ("Options.lua", "\tfor _, key in ipairs({ \"hover\", \"columns\", \"sort\", \"place\" }) do", "\tfor _, key in ipairs({ \"hover\", \"columns\", \"sort\" }) do"),
+    ("Options.lua", "local PLACE_STEPS = 359", "local PLACE_STEPS = 355"),
+    ("Options.lua", "\t\t\tself:SetValue(ShownPlace())\n\t\t\tself.valueText:SetText(PlaceLabel(ShownPlace()))", "\t\t\tself.valueText:SetText(PlaceLabel(ShownPlace()))"),
+    ("Options.lua", "\treturn string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2)", "\treturn word"),
     ("Options.lua", "\t\t\tns.Safe(\"options\", ns.SetSort, NextSort())", "\t\t\tns.Safe(\"options\", ns.SetSort, \"name\")"),
     ("Options.lua", "\t\t\t\tself:GenerateMenu()\n\t\t\tend\n\t\tend\n\telse", "\t\t\tend\n\t\tend\n\telse"),
     ("Options.lua", "\t\tns.Safe(\"options\", ns.SetFavorite, key, not ns.db.favorites[key])", "\t\tns.Safe(\"options\", ns.SetFavorite, key, true)"),

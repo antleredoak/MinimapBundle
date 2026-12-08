@@ -152,7 +152,21 @@ function M.Rect(f, depth)
 	else
 		bottom = ys[0.5] - h / 2
 	end
+	-- A frame kept on the screen (SetClampedToScreen) is pushed back onto it, as
+	-- the game does, wherever its anchors would put it.
+	if f.clamped and not M.noClamp then
+		left = math.max(0, math.min(left, M.screenW - w))
+		bottom = math.max(0, math.min(bottom, M.screenH - h))
+	end
 	return left, bottom, w, h
+end
+
+-- Where a frame's anchors put it, before the game pushes it back onto the screen.
+function M.UnclampedRect(f)
+	M.noClamp = true
+	local l, b, w, h = M.Rect(f)
+	M.noClamp = false
+	return l, b, w, h
 end
 
 local function Center(self)
@@ -188,6 +202,42 @@ end
 for _, class in ipairs(frameClasses) do
 	class.GetCenter, class.GetLeft, class.GetBottom, class.GetTop, class.GetRight = Center, Left, Bottom, Top, Right
 	class.IsMouseOver = IsMouseOver
+end
+
+-- Which frame the mouse would reach at a spot on the screen: of the shown frames
+-- that take the mouse there, the one on top (highest strata, then level, then
+-- the one made last), as the game decides it. Buttons take the mouse unless told
+-- not to; other frames only when told to (EnableMouse).
+local STRATA = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+local function StrataOf(f)
+	while f do
+		local s = rawget(f, "strata")
+		if s then return s end
+		f = rawget(f, "parent")
+	end
+	return "MEDIUM"
+end
+function M.MouseTarget(x, y)
+	local best, bestStrata, bestLevel = nil, 0, -1
+	for _, f in ipairs(M.frames) do
+		if f ~= UIParent and f ~= WorldFrame then
+			local mouse = rawget(f, "mouse")
+			local class = getmetatable(f)
+			if mouse == nil then
+				mouse = class == Button or class == CheckButton
+			end
+			if mouse and f:IsVisible() then
+				local l, b, w, h = M.Rect(f)
+				if l and x >= l and x <= l + w and y >= b and y <= b + h then
+					local strata, level = STRATA[StrataOf(f)] or 3, rawget(f, "level") or 0
+					if strata > bestStrata or (strata == bestStrata and level >= bestLevel) then
+						best, bestStrata, bestLevel = f, strata, level
+					end
+				end
+			end
+		end
+	end
+	return best
 end
 
 -- The cursor at the middle of a frame (or offset from it).
@@ -399,7 +449,7 @@ modern.MinimalSliderWithSteppersTemplate = function(f)
 		end
 	end
 	function f:SetValue(v) self.Slider:SetValue(v) end
-	function f:GetValue() return self.Slider:GetValue() end
+	-- No GetValue here: the game's template has none (only its Slider has one).
 	-- The player clicks the stepper on the right (one more) or the left (one less).
 	function f:Step(forward)
 		local step = self.Slider.step or 1

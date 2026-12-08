@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: MinimapBundle
 ## Notes: Gathers your addons' minimap buttons behind one button. Point at it and they open in a small panel beside it.
-## Version: 1.0.0
+## Version: 1.1.0
 ## Author: AntleredOak
 ## X-License: MIT
 ## IconTexture: Interface\AddOns\MinimapBundle\Media\MinimapBundle

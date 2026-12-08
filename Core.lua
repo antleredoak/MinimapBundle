@@ -520,6 +520,38 @@ function ns.MoveButton(key, place)
 	return true
 end
 
+-- The bundle button's place round the minimap, as the player sees it: degrees
+-- clockwise from the top, like a clock's hand (0 at the top, 90 on the right,
+-- 180 at the bottom, 270 on the left). The saved angle is the shared button's
+-- own: counter-clockwise from the right, so 0 at the top is 90 saved.
+function ns.GetPlace()
+	return (90 - ns.db.minimap.angle) % 360
+end
+
+-- The eight ways round the minimap, from the top, clockwise.
+ns.PLACE_WORDS = { "top", "top right", "right", "bottom right", "bottom", "bottom left", "left", "top left" }
+
+-- Which of the eight a place is nearest.
+function ns.PlaceWord(place)
+	return ns.PLACE_WORDS[math.floor(((place % 360) + 22.5) / 45) % 8 + 1]
+end
+
+-- Puts the bundle button at a place round the minimap (see GetPlace). Returns
+-- false for anything that is not a plain, finite number.
+function ns.SetPlace(place)
+	place = ns.Plain(place)
+	if not Finite(place) then
+		return false
+	end
+	ns.db.minimap.angle = (90 - place) % 360
+	if ns.button then
+		ns.MinimapButton.Place(ns.button)
+	end
+	ns.Popup.Refresh()
+	ns.Options.Refresh()
+	return true
+end
+
 -- The settings back to how they came, and the bundle button back in its first
 -- place. The lists stay: favorites, the user's own order, the buttons left on
 -- the minimap and the frames added by hand.
@@ -610,6 +642,19 @@ local function Y(text)
 	return "|cffffd100" .. text .. "|r"
 end
 
+-- "The bundle button is at the bottom left of the minimap (225)".
+local function PlaceText()
+	local place = math.floor(ns.GetPlace() + 0.5) % 360
+	return "The bundle button is at the " .. ns.PlaceWord(place) .. " of the minimap (" .. place .. ")"
+end
+
+-- What may be typed after /bundle place besides a number: the eight ways round
+-- the minimap, with or without a space or a dash.
+local PLACE_NAMES = {}
+for i, word in ipairs(ns.PLACE_WORDS) do
+	PLACE_NAMES[string.gsub(word, " ", "")] = (i - 1) * 45
+end
+
 local function PrintHelp()
 	ns.Print("version " .. ns.version .. ". Commands (" .. Y("/bundle") .. " or " .. Y("/minimapbundle") .. "):")
 	print("  " .. Y("/bundle") .. " - the settings window (also: right-click the bundle button)")
@@ -618,6 +663,7 @@ local function PrintHelp()
 	print("  " .. Y("/bundle hover on") .. ", " .. Y("off") .. " - open by pointing at the bundle button, or only by clicking it")
 	print("  " .. Y("/bundle columns <1 to 8>") .. " - buttons per row")
 	print("  " .. Y("/bundle sort name") .. ", " .. Y("reverse") .. " or " .. Y("custom") .. " - the order: A to Z, Z to A, or your own (drag buttons inside the panel)")
+	print("  " .. Y("/bundle place <0 to 359>") .. " or " .. Y("top") .. ", " .. Y("right") .. ", " .. Y("bottom left") .. " and so on - where the bundle button sits round the minimap, in degrees clockwise from the top (you can also drag it)")
 	print("  " .. Y("/bundle favorite <button>") .. ", " .. Y("unfavorite <button>") .. " - favorites come first, marked with a star")
 	print("  " .. Y("/bundle move <button> <place>") .. " - put a button at a place in the order (1 is first)")
 	print("  " .. Y("/bundle leave <button>") .. ", " .. Y("take <button>") .. " - leave a button on the minimap, or take it back into the bundle")
@@ -650,7 +696,7 @@ end
 local function PrintStatus()
 	local inBundle, hidden, left = ns.Counts()
 	ns.Print("version " .. ns.version .. ". Gathering " .. OnOff(ns.settings.enabled) .. ", open by pointing " .. OnOff(ns.settings.hover)
-		.. ", " .. ns.settings.columns .. " per row, order " .. ns.SORT_LABELS[ns.settings.sort] .. ".")
+		.. ", " .. ns.settings.columns .. " per row, order " .. ns.SORT_LABELS[ns.settings.sort] .. ". " .. PlaceText() .. ".")
 	print("  " .. Plural(inBundle, "button") .. " in the bundle" .. (hidden > 0 and (", " .. hidden .. " hidden by its own addon") or "")
 		.. ", " .. left .. " on the minimap. " .. (ns.Popup.IsOpen() and ("The panel is open" .. (ns.Popup.IsPinned() and " (kept open)." or ".")) or "The panel is closed."))
 end
@@ -769,6 +815,16 @@ local function HandleSlash(msg)
 		end
 		ns.SetSort(mode)
 		ns.Print("order: " .. ns.SORT_LABELS[mode] .. (mode == "custom" and ". Drag a button inside the panel to move it." or "."))
+	elseif command == "place" or command == "position" or command == "angle" then
+		local word = string.gsub(string.lower(rest), "[%s%-]", "")
+		local place = PLACE_NAMES[word] or tonumber(rest)
+		if not Finite(place) or place < 0 or place > 360 then
+			ns.Print(PlaceText() .. ". Give a number from 0 to 359 (clockwise from the top: 0 top, 90 right, 180 bottom, 270 left), or a word, for example "
+				.. Y("/bundle place 45") .. " or " .. Y("/bundle place top right") .. ".")
+			return
+		end
+		ns.SetPlace(place)
+		ns.Print(PlaceText() .. ".")
 	elseif command == "favorite" or command == "fav" or command == "unfavorite" or command == "unfav" then
 		local favorite = (command == "favorite" or command == "fav")
 		local entry = FindButton(rest, command)

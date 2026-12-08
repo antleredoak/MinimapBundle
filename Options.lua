@@ -5,6 +5,8 @@
 --
 --   above the inset  the switch, "Gathering: ON" or "OFF", and the version
 --   Panel            "Open on mouse-over", "Buttons per row", "Order"
+--   Bundle button    "Place on the minimap": where the bundle button sits round
+--                    the minimap (it can also be dragged there)
 --   Buttons          one row per minimap button found, in the panel's order, in
 --                    two columns: a star (a favorite comes first in the panel), a
 --                    tick box (ticked: in the bundle; unticked: stays on the
@@ -34,6 +36,8 @@ local LIST_GAP = 8 -- between the settings and the "Buttons" title
 local COLUMN_LEFT, COLUMN_GAP = 10, 6 -- the list's two columns in the inset
 local STAR, BOX = 16, 22
 local SLIDER_WIDTH, DROPDOWN_WIDTH = 170, 130
+local PLACE_WIDTH = 120 -- narrower: its value is a word ("Bottom right")
+local PLACE_STEPS = 359 -- whole degrees, 0 to 359
 local NOTE_SECONDS = 4 -- how long "Found 2 new buttons" stays in the status line
 local WHITE = { 1, 1, 1 }
 local GREY = { 0.5, 0.5, 0.5 }
@@ -216,8 +220,9 @@ local function ColumnsControl(parent)
 				ns.Safe("options", ns.SetColumns, value)
 			end
 		end, slider)
+		-- The game's slider-with-steppers has no GetValue of its own; its Slider has.
 		slider.refresh = function(self)
-			if math.floor(self:GetValue() + 0.5) ~= ns.settings.columns then
+			if math.floor(self.Slider:GetValue() + 0.5) ~= ns.settings.columns then
 				self:SetValue(ns.settings.columns)
 			end
 		end
@@ -248,6 +253,69 @@ local function ColumnsControl(parent)
 		end
 	end
 	controls.columns = slider
+	return slider
+end
+
+-- "Bottom right": the nearest of the eight ways round the minimap.
+local function PlaceLabel(value)
+	local word = ns.PlaceWord(math.floor(value + 0.5))
+	return string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2)
+end
+
+-- The place shown: whole degrees, 0 to 359.
+local function ShownPlace()
+	return math.floor(ns.GetPlace() + 0.5) % 360
+end
+
+local function OnPlaceChanged(value)
+	value = math.floor(value + 0.5) % 360
+	if not refreshing and value ~= ShownPlace() then
+		ns.Safe("options", ns.SetPlace, value)
+	end
+end
+
+-- The bundle button's place round the minimap: the game's minimal slider, from
+-- 0 (the top) clockwise to 359, its value named on the right; or the older one.
+local function PlaceControl(parent)
+	local slider = TryFrame("Frame", nil, parent, "MinimalSliderWithSteppersTemplate")
+	local mixin = MinimalSliderWithSteppersMixin
+	if slider and mixin and type(slider.Init) == "function" and type(slider.RegisterCallback) == "function" then
+		slider:SetSize(PLACE_WIDTH, 20)
+		slider:Init(ShownPlace(), 0, PLACE_STEPS, PLACE_STEPS, {
+			[mixin.Label.Right] = PlaceLabel,
+		})
+		slider:RegisterCallback(mixin.Event.OnValueChanged, function(_, value)
+			OnPlaceChanged(value)
+		end, slider)
+		slider.refresh = function(self)
+			if math.floor(self.Slider:GetValue() + 0.5) ~= ShownPlace() then
+				self:SetValue(ShownPlace())
+			end
+		end
+	else
+		if slider then
+			slider:Hide()
+		end
+		slider = CreateFrame("Slider", nil, parent, "UISliderTemplateWithLabels")
+		slider:SetSize(PLACE_WIDTH - 24, 17)
+		slider:SetMinMaxValues(0, PLACE_STEPS)
+		slider:SetValueStep(1)
+		slider:SetObeyStepOnDrag(true)
+		slider.Low:SetText("")
+		slider.High:SetText("")
+		slider.Text:SetText("")
+		slider.valueText = slider:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		slider.valueText:SetPoint("LEFT", slider, "RIGHT", 8, 0)
+		slider:SetScript("OnValueChanged", function(self, value)
+			self.valueText:SetText(PlaceLabel(value))
+			OnPlaceChanged(value)
+		end)
+		slider.refresh = function(self)
+			self:SetValue(ShownPlace())
+			self.valueText:SetText(PlaceLabel(ShownPlace()))
+		end
+	end
+	controls.place = slider
 	return slider
 end
 
@@ -318,6 +386,15 @@ local function BuildSettings()
 	local order = SettingRow(y, "sort", "Order",
 		"A to Z or Z to A by name, or your own order: drag a button inside the panel to move it, and the others make room. Favorites always come first.")
 	SortControl(order):SetPoint("LEFT", order, "LEFT", CONTROL_X - 6, 0)
+	y = y - ROW
+
+	-- The bundle button itself.
+	y = y - LIST_GAP
+	Section(y, "Bundle button")
+	y = y - (PANEL_TOP - 10)
+	local place = SettingRow(y, "place", "Place on the minimap",
+		"Where the bundle button sits round the minimap, from the top clockwise. You can also drag the button itself round the minimap, or type /bundle place with a number from 0 to 359 (0 top, 90 right, 180 bottom, 270 left).")
+	PlaceControl(place):SetPoint("LEFT", place, "LEFT", CONTROL_X - 6, 0)
 	y = y - ROW
 
 	-- The buttons, under their title, with how many are where on the right.
@@ -535,6 +612,18 @@ local function RefreshStatus()
 	end
 end
 
+-- The place slider follows the bundle button while it is dragged round the
+-- minimap with the window open.
+local function FollowPlace()
+	local control = controls.place
+	if not control then
+		return
+	end
+	refreshing = true
+	ns.Safe("options", control.refresh, control)
+	refreshing = false
+end
+
 -- "Scan again": looks for buttons now, and says what it found.
 local function ScanAgain()
 	local found = ns.Collector.Scan()
@@ -628,6 +717,7 @@ local function Build()
 		if sinceStatus >= 0.2 then
 			sinceStatus = 0
 			RefreshStatus()
+			FollowPlace()
 		end
 	end)
 end
@@ -657,7 +747,7 @@ function Options.Refresh()
 		masterText:SetTextColor(1, 0.3, 0.3)
 	end
 	-- The panel's settings do nothing while gathering is off: grey then.
-	for _, key in ipairs({ "hover", "columns", "sort" }) do
+	for _, key in ipairs({ "hover", "columns", "sort", "place" }) do
 		Color(texts[key], ns.settings.enabled and { 1, 0.82, 0 } or GREY)
 	end
 	RefreshStatus()

@@ -9,7 +9,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
 ## Features
 
 - **One button instead of a ring of them.** Every addon's minimap button moves into a panel behind the MinimapBundle button: buttons made with LibDBIcon (Deadly Boss Mods, TradeSkillMaster, Questie and most others), buttons an addon made by hand, and any frame you name with `/bundle add`. The game's own minimap buttons (the clock, the zoom buttons, the group finder eye and so on) stay where they are.
-- **Point to open.** The panel opens beside the bundle button, on the side away from the minimap, and closes a moment after the mouse leaves. **Click** the bundle button to keep it open. Prefer clicking only? Turn off "Open on mouse-over".
+- **Point to open.** The panel opens beside the bundle button, on the side away from the minimap where there is room (otherwise on another side, never over the button), and closes a moment after the mouse leaves. **Click** the bundle button to keep it open. Prefer clicking only? Turn off "Open on mouse-over".
 - **Your order.** A to Z, Z to A, or your own: **drag a button inside the panel** and the others make room. **Favorites** come first and carry a gold star.
 - **Buttons per row**, from 1 to 8.
 - **Leave any button on the minimap**, or turn gathering off: every button goes back exactly where it was, with its own drag and position.
@@ -24,7 +24,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
 ## Use
 
 - **Point** at the bundle button on the minimap: the panel opens. **Click** it to keep the panel open; click again to let it close.
-- **Right-click** it for the settings window. **Drag** it to move it round the minimap.
+- **Right-click** it for the settings window. **Drag** it to move it round the minimap, or set **Place on the minimap** in the settings window (or `/bundle place`).
 - **Drag a button inside the panel** to put it somewhere else.
 - About five seconds after your first login, one line in chat tells you this.
 
@@ -40,6 +40,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
 | `/bundle hover on`, `off` | Opens the panel by pointing at the bundle button, or only by clicking it |
 | `/bundle columns <1 to 8>` | Buttons per row |
 | `/bundle sort name`, `reverse`, `custom` | The order: A to Z, Z to A, or your own |
+| `/bundle place <0 to 359>`, or `top`, `top right`, `right` and so on | Where the bundle button sits round the minimap, in degrees clockwise from the top (0 top, 90 right, 180 bottom, 270 left) |
 | `/bundle favorite <button>`, `unfavorite <button>` | Favorites come first, with a star |
 | `/bundle move <button> <place>` | Puts a button at a place in the order (1 is first) |
 | `/bundle leave <button>`, `take <button>` | Leaves a button on the minimap, or takes it back into the bundle |
