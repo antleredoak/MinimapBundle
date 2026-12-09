@@ -103,6 +103,14 @@ local function IsLauncher(frame)
 	return (frame:GetScript("OnClick") or frame:GetScript("OnMouseUp") or frame:GetScript("OnMouseDown")) ~= nil
 end
 
+-- True for a frame added by hand (/bundle add) that the scan would not find by
+-- itself: it is taken in only while the settings in use list it (another
+-- character's settings may not). nil for one the scan finds anyway.
+local function ByHandOnly(frame)
+	local ok, isLauncher = pcall(IsLauncher, frame)
+	return not (ok and isLauncher) or nil
+end
+
 -- May this frame, named by hand (/bundle add), go into the panel? Returns true,
 -- or false and why: "missing", "kind", "self", "game", "forbidden", "protected"
 -- or "inside" (the panel sits in it). Only a plain "yes" from the game blocks:
@@ -351,14 +359,14 @@ end
 -- Order
 -- ---------------------------------------------------------------------------
 -- Favorites first. After that: by name (A to Z, or Z to A), or in the user's own
--- order, which is the list of frame names in ns.db.order.
+-- order, which is the list of frame names in ns.profile.order.
 
 -- Puts the buttons in the order the settings ask for.
 function Collector.Sort()
-	local favorites, mode = ns.db.favorites, ns.settings.sort
+	local favorites, mode = ns.profile.favorites, ns.settings.sort
 	local ranks
 	if mode == "custom" then
-		local order = ns.db.order
+		local order = ns.profile.order
 		ranks = {}
 		for i = 1, #order do
 			ranks[order[i]] = i
@@ -402,7 +410,7 @@ local function SaveOrder()
 		present[entries[i].key] = true
 	end
 	local followers, last = {}, ""
-	local old = ns.db.order
+	local old = ns.profile.order
 	for i = 1, #old do
 		local key = old[i]
 		if present[key] then
@@ -423,7 +431,7 @@ local function SaveOrder()
 			order[#order + 1] = follower
 		end
 	end
-	ns.db.order = order
+	ns.profile.order = order
 end
 
 -- A button's place in the order (1 is first).
@@ -451,7 +459,7 @@ function Collector.MoveTo(entry, place)
 	end
 	table.remove(entries, from)
 	table.insert(entries, place, entry)
-	local favorites = ns.db.favorites
+	local favorites = ns.profile.favorites
 	local sequence, rest = {}, {}
 	for i = 1, #entries do
 		local item = entries[i]
@@ -528,7 +536,10 @@ function Collector.Apply()
 	local enabled = ns.settings.enabled
 	for i = 1, #entries do
 		local entry = entries[i]
-		local wanted = enabled and not ns.db.excluded[entry.key]
+		-- A frame only taken in because it was added by hand (/bundle add) is
+		-- taken while the settings in use have it (another character's may not).
+		local wanted = enabled and not ns.profile.excluded[entry.key]
+			and (not entry.byHand or ns.profile.manual[entry.key] == true)
 		if wanted and not entry.collected and not entry.broken then
 			if not ns.Safe("take " .. entry.key, Take, entry) then
 				entry.broken = true
@@ -585,10 +596,13 @@ function Collector.Scan()
 		end
 	end
 
-	for name in pairs(ns.db.manual) do
+	for name in pairs(ns.profile.manual) do
 		local frame = rawget(_G, name)
 		if not byFrame[frame] and Collector.CanTake(frame, name) then
-			AddFrame(frame)
+			local entry = AddFrame(frame)
+			if entry then
+				entry.byHand = ByHandOnly(frame)
+			end
 		end
 	end
 
@@ -617,9 +631,10 @@ function Collector.AddByName(name)
 		if not entry then
 			return false, "kind"
 		end
+		entry.byHand = ByHandOnly(frame)
 	end
-	ns.db.manual[entry.key] = true
-	ns.db.excluded[entry.key] = nil
+	ns.profile.manual[entry.key] = true
+	ns.profile.excluded[entry.key] = nil
 	Collector.Sort()
 	Collector.Apply()
 	return true
@@ -628,11 +643,11 @@ end
 -- /bundle remove <frame name>: stops taking in a frame (it goes back where it
 -- was, and stays there). Returns false when no button has that name.
 function Collector.RemoveByName(name)
-	if not byKey[name] and not ns.db.manual[name] then
+	if not byKey[name] and not ns.profile.manual[name] then
 		return false
 	end
-	ns.db.manual[name] = nil
-	ns.db.excluded[name] = true
+	ns.profile.manual[name] = nil
+	ns.profile.excluded[name] = true
 	Collector.Apply()
 	return true
 end

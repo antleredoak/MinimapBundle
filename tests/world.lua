@@ -720,3 +720,24 @@ function M.LoadLater(addonName, makeButton)
 	M.Fire("ADDON_LOADED", addonName)
 	return button
 end
+
+-- ---------------------------------------------------------------------------
+-- Who is playing: the character's name and realm. M.character changes it for
+-- the next Boot (logging in another character); nameUnknown, nameEmpty,
+-- nameSecret and noRealm stand for a game that has not said yet.
+-- ---------------------------------------------------------------------------
+
+M.character = { name = "Testchar", realm = "Testrealm" }
+function UnitName(token)
+	assert(rawtype(token) == "string", "UnitName: a unit token")
+	if token ~= "player" then return nil end
+	local c = M.character
+	if c.nameUnknown then return nil, nil end
+	if c.nameEmpty then return "", nil end
+	if c.nameSecret then return M.Secret(c.name), nil end
+	return c.name, nil
+end
+function GetRealmName()
+	if M.character.noRealm then return "" end
+	return M.character.realm
+end

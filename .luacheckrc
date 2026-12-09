@@ -15,6 +15,6 @@ globals = {
 read_globals = {
 	"AddonCompartmentFrame", "C_AddOns", "C_Texture", "C_Timer", "C_XMLUtil", "CreateFrame", "GameTooltip",
 	"GetCursorPosition", "GetMinimapShape", "GetMouseFoci", "GetTime", "IsMouseButtonDown", "MinimalSliderWithSteppersMixin",
-	"Minimap", "PlaySound", "SOUNDKIT", "UIParent", "UISpecialFrames", "WorldFrame", "geterrorhandler", "hooksecurefunc",
+	"GetRealmName", "Minimap", "UnitName", "PlaySound", "SOUNDKIT", "UIParent", "UISpecialFrames", "WorldFrame", "geterrorhandler", "hooksecurefunc",
 	"issecretvalue", "strtrim", "time", "tinsert",
 }
